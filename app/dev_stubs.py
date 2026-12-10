@@ -1,4 +1,7 @@
-"""Stand-ins for the other members' modules, for tests and local runs."""
+"""Stand-ins for the other members' modules, for tests and local runs.
+
+Replace each one in app/wiring.py when the real module is merged.
+"""
 import threading
 import time
 from decimal import Decimal
@@ -7,6 +10,8 @@ from app.payments.ports import BillerRefused, InsufficientFunds
 
 
 class FakeWallet:
+    """One shared balance. The real wallet has one per customer."""
+
     def __init__(self, balance="1000.00"):
         self.available = Decimal(balance)
         self.holds = {}

@@ -6,7 +6,7 @@ from app.payments.ports import Service
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService, PayRequest
 from app.payments.timeout import TimeoutGateway
-from tests.payments.fakes import AllowAll, Audit, Events, FakeBiller, FakeWallet, FixedFee
+from app.dev_stubs import AllowAll, Audit, Events, FakeBiller, FakeWallet, FixedFee
 
 ELECTRICITY = Service("electricity", "ELECTROCO", Decimal("5"), Decimal("10000"))
 
