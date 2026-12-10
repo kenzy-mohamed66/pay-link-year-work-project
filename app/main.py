@@ -1,6 +1,61 @@
-from fastapi import FastAPI
+import asyncio
+import contextlib
+import logging
 
-app = FastAPI(title="PayLink", version="0.1.0")
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from app.catalog.api import router as catalog_router
+from app.catalog.service import CatalogError, NotFound
+from app.payments.api import router as payments_router
+from app.payments.service import (
+    IdempotencyConflict,
+    PaymentNotFound,
+    UnknownService,
+)
+from app.wiring import payments
+
+
+async def retry_loop():
+    while True:
+        await asyncio.sleep(10)
+        try:
+            await asyncio.to_thread(payments.run_due_retries)
+        except Exception:
+            logging.getLogger(__name__).exception("retry run failed")
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app):
+    task = asyncio.create_task(retry_loop())
+    yield
+    task.cancel()
+
+
+app = FastAPI(title="PayLink", version="0.2.0", lifespan=lifespan)
+app.include_router(catalog_router)
+app.include_router(payments_router)
+
+ERRORS = {
+    NotFound: 404,
+    CatalogError: 400,
+    PaymentNotFound: 404,
+    UnknownService: 404,
+    IdempotencyConflict: 409,
+    TimeoutError: 503,  # bill inquiry only; payments become UNKNOWN
+}
+
+
+def handler(code):
+    def respond(request: Request, error: Exception):
+        detail = "biller temporarily unavailable" if code == 503 else str(error)
+        return JSONResponse({"detail": detail}, status_code=code)
+
+    return respond
+
+
+for error_type, code in ERRORS.items():
+    app.add_exception_handler(error_type, handler(code))
 
 
 @app.get("/health")
