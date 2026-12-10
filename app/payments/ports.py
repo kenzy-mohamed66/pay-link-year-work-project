@@ -20,6 +20,7 @@ class Service:
     biller_code: str
     min_amount: Decimal
     max_amount: Decimal
+    is_active: bool = True
 
 
 class Wallet(Protocol):  # Member 1. Each call must be safe to repeat per payment.

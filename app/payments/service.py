@@ -201,7 +201,8 @@ class PaymentService:
             return
         done = payment.retry_count
         if done < len(self.retry_delays):
-            payment.next_retry_at += self.retry_delays[done] - self.retry_delays[done - 1]
+            gap = self.retry_delays[done] - self.retry_delays[done - 1]
+            payment.next_retry_at += gap
         else:
             payment.next_retry_at = None
             payment.awaiting_reconciliation = True
@@ -211,7 +212,7 @@ class PaymentService:
 
     def _service(self, service_id, include_disabled=False):
         service = self.catalog(service_id)
-        if service is None:
+        if service is None or not (service.is_active or include_disabled):
             raise UnknownService(service_id)
         return service
 
