@@ -1,4 +1,4 @@
-"""Hard case #2 (US-20, US-21, US-22). Times are scaled: 0.05 s stands for 10 s."""
+"""Hard case #2 (US-20, US-21, US-22). Times are scaled: 0.2 s stands for 10 s."""
 from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
@@ -12,7 +12,7 @@ from tests.payments.conftest import ELECTRICITY, request
 
 @pytest.fixture
 def slow(world):
-    world.timeout_seconds, world.biller.delay = 0.05, 0.06
+    world.timeout_seconds, world.biller.delay = 0.2, 0.5
     return world
 
 

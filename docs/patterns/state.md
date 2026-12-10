@@ -21,6 +21,8 @@ Commit `31c6b79`: every event method carried its own list of allowed states.
 
     def hold_funds(self, reason=""):
         self._move("hold_funds", [Status.INITIATED], Status.FUNDS_HELD, reason)
+
+    # reject() and send() look the same
     def confirm(self, reason=""):
         allowed = [Status.SENT_TO_BILLER, Status.UNKNOWN]
         self._move("confirm", allowed, Status.COMPLETED, reason)
