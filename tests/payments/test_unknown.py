@@ -1,11 +1,13 @@
 """Hard case #2 (US-20, US-21, US-22). Times are scaled: 0.05 s stands for 10 s."""
+from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 
 import pytest
 
 from app.payments.model import InvalidTransition, Status
-from tests.payments.conftest import request
+from app.payments.service import UnknownService
+from tests.payments.conftest import ELECTRICITY, request
 
 
 @pytest.fixture
@@ -80,3 +82,15 @@ def test_repeated_success_answer_is_ignored_and_logged(slow):
     service.resolve(payment.id, paid=True)
     assert slow.wallet.captured == [payment.id]
     assert slow.audit.records[-1][1] == "DUPLICATE_ANSWER"
+
+
+def test_disabling_a_biller_does_not_stop_payments_in_progress(slow):
+    """US-8: a disabled service takes no new payments but old ones still resolve."""
+    service = slow.service()
+    payment = service.pay(request())
+    slow.catalog["electricity"] = replace(ELECTRICITY, is_active=False)
+    slow.biller.requery_answer = True
+    service.run_due_retries(payment.next_retry_at)
+    assert payment.status is Status.COMPLETED
+    with pytest.raises(UnknownService):
+        service.pay(request(idempotency_key="key-2"))
