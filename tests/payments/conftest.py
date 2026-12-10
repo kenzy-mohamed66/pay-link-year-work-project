@@ -2,8 +2,9 @@ from decimal import Decimal
 
 import pytest
 
+from app.payments.ports import Service
 from app.payments.repository import InMemoryPayments
-from app.payments.service import PayRequest, PaymentService, Service
+from app.payments.service import PaymentService, PayRequest
 from app.payments.timeout import TimeoutGateway
 from tests.payments.fakes import AllowAll, Audit, Events, FakeBiller, FakeWallet, FixedFee
 
