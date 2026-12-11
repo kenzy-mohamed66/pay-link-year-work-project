@@ -24,9 +24,13 @@ async def retry_loop():
         except Exception:
             logging.getLogger(__name__).exception("retry run failed")
 
-
 @contextlib.asynccontextmanager
 async def lifespan(app):
+    try:
+        count = await asyncio.to_thread(payments.recover_stranded)
+        logging.getLogger(__name__).info("recovered %s stranded payments", count)
+    except Exception:
+        logging.getLogger(__name__).exception("startup recovery failed")
     task = asyncio.create_task(retry_loop())
     yield
     task.cancel()
