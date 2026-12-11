@@ -23,3 +23,9 @@
   `payments.resolve(id, paid=...)`; repeats are ignored, and a conflicting answer raises
   `InvalidTransition`, which you should log and flag (US-24).
 - Member 4: `Fees.fee_for`, `Events.publish`. Reconciliation calls `resolve` too.
+## Crash recovery
+On startup, `app/main.py` calls `PaymentService.recover_stranded()`. Any payment
+still in SENT_TO_BILLER is moved to UNKNOWN through the normal `time_out` event,
+its money stays held, and it is re-queried by the usual retry rules (1, 5 and 15
+minutes). It is never refunded automatically. Both repositories provide
+`sent_without_answer()` for this.
