@@ -103,9 +103,11 @@ pick the next status and hold no behaviour; dispatching with `getattr` hides the
 event names from the type checker; `Status` and the state classes carry the same
 information twice; history entries are plain tuples.
 
-**Verdict:** Accepted with changes. WRITE YOURS: one or two true sentences about
-what you changed or checked in the final code (for example, what you added,
-removed, or tested differently from the answer above).
+**Verdict:** Accepted with changes. I kept the AI's structure (a base state that
+refuses every event, one class per state) but wrote `Unknown` with only
+`confirm` and `refuse`, so refunding an Unknown payment is impossible by
+construction, and I kept wallet, retry and audit logic in `PaymentService`.
+I checked the result with the existing tests, which pass unchanged.
 
 ## Critique
 I kept the State pattern even though a dictionary of (state, event) -> next state
