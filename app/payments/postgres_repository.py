@@ -1,7 +1,6 @@
 """PostgreSQL implementation of the payment repository port."""
 
 from contextlib import contextmanager
-from datetime import timezone
 from threading import local
 from uuid import UUID
 
@@ -201,6 +200,18 @@ class PostgresPayments:
         with self._connection() as conn:
             rows = conn.execute(
                 "SELECT * FROM payment ORDER BY created_at"
+            ).fetchall()
+            return [self._to_payment(conn, row) for row in rows]
+
+    def sent_without_answer(self):
+        """Find payments that may have been stranded during a biller call."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM payment
+                WHERE status = 'SENT_TO_BILLER'
+                ORDER BY created_at
+                """
             ).fetchall()
             return [self._to_payment(conn, row) for row in rows]
 

@@ -36,6 +36,9 @@ class InMemoryPayments:
     def all(self):
         return list(self._by_id.values())
 
+    def sent_without_answer(self):
+        return [p for p in self.all() if p.status.value == "SENT_TO_BILLER"]
+
     def due_for_retry(self, now):
         return [p for p in self.all() if p.next_retry_at and p.next_retry_at <= now]
 
