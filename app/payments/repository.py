@@ -39,6 +39,9 @@ class InMemoryPayments:
     def due_for_retry(self, now):
         return [p for p in self.all() if p.next_retry_at and p.next_retry_at <= now]
 
+    def in_status(self, status):
+        return [p for p in self.all() if p.status is status]
+
     def lock(self, payment_id):
         with self._guard:
             return self._locks[payment_id]
