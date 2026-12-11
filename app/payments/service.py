@@ -147,25 +147,18 @@ class PaymentService:
             payment.next_retry_at = datetime.now(timezone.utc) + self.retry_delays[0]
             self._step(payment, payment.time_out, reason)
 
-    def recover_in_flight(self, now=None) -> int:
-        """Move payments stranded at the biller during a restart to UNKNOWN."""
-        now = now or datetime.now(timezone.utc)
+    def recover_stranded(self) -> int:
+        """After a restart, a payment still SENT_TO_BILLER has no answer.
+
+        Treat it like a timeout: Unknown, money still held, re-queried by the
+        normal retry rules. It is never refunded here.
+        """
         recovered = 0
-
-        for candidate in self.payments.sent_without_answer():
-            with self.payments.lock(candidate.id):
-                payment = self.get(candidate.id)
-                if payment.status is not Status.SENT_TO_BILLER:
-                    continue
-
-                payment.next_retry_at = now + self.retry_delays[0]
-                self._step(
-                    payment,
-                    payment.time_out,
-                    "recovered after application restart",
-                )
+        for stranded in self.payments.sent_without_answer():
+            payment = self.get(stranded.id)
+            self._mark_unknown(payment, "recovered after restart")
+            if payment.status is Status.UNKNOWN:
                 recovered += 1
-
         return recovered
 
     # -- later answers ----------------------------------------------------
