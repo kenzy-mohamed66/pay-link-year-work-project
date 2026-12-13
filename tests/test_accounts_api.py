@@ -53,3 +53,18 @@ def test_support_blocks_and_admin_verifies():
     assert top_up(user).status_code == 201
     verify = f"/admin/accounts/{user['X-User-Id']}/verify"
     assert client.post(verify, headers=ADMIN).json()["verified"] is True
+
+
+def test_agent_tops_up_a_customer_and_is_recorded():
+    customer = register("01099999999")
+    body = {"full_name": "Corner Shop", "phone": "01088888888"}
+    agent_id = client.post("/admin/agents", json=body, headers=ADMIN).json()["id"]
+    agent = {"X-User-Id": agent_id, "X-Role": "AGENT"}
+    cash = {"customer_id": customer["X-User-Id"], "amount": "75.00"}
+
+    assert client.post("/agent/top-ups", json=cash, headers=agent).status_code == 201
+    history = client.get("/wallet/transactions", headers=customer).json()
+    assert (history[0]["amount"], history[0]["agent_id"]) == ("75.00", agent_id)
+
+    fake = customer | {"X-Role": "AGENT"}  # a customer claiming to be an agent
+    assert client.post("/agent/top-ups", json=cash, headers=fake).status_code == 403
