@@ -1,10 +1,11 @@
 import threading
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.payments.ports import InsufficientFunds
 
 AVAILABLE, HELD = "AVAILABLE", "HELD"
+PAYLINK = "PAYLINK"  # owner of the fee income
 
 
 @dataclass(frozen=True)
@@ -19,7 +20,8 @@ class LedgerEntry:
 class WalletService:
     """In memory wallet. Balances are always computed from the ledger (FR-5)."""
 
-    def __init__(self):
+    def __init__(self, commission_rate=Decimal("0.40")):
+        self.commission_rate = commission_rate
         self._ledger = []
         self._lock = threading.RLock()
 
@@ -58,6 +60,19 @@ class WalletService:
                 return
             user = payment.customer_id
             self._add(user, "CHARGE", HELD, -payment.total, payment.id)
+            self._book_fee(payment)
+
+    def _book_fee(self, payment):
+        commission = Decimal("0.00")
+        if payment.agent_id:
+            commission = (payment.fee * self.commission_rate).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            self._add(
+                payment.agent_id, "COMMISSION", AVAILABLE, commission, payment.id
+            )
+        income = payment.fee - commission
+        self._add(PAYLINK, "FEE_INCOME", AVAILABLE, income, payment.id)
 
     def _is_open(self, payment):
         """Held, and not yet captured or released."""
