@@ -5,6 +5,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.accounts.agent_api import router as agent_router
 from app.accounts.api import router as accounts_router
 from app.accounts.service import AccountError
 from app.wallet.api import router as wallet_router
@@ -16,6 +17,7 @@ from app.payments.service import (
     PaymentNotFound,
     UnknownService,
 )
+from app.rules_api import router as rules_router
 from app.wiring import payments
 
 
@@ -44,6 +46,8 @@ app.include_router(catalog_router)
 app.include_router(payments_router)
 app.include_router(accounts_router)
 app.include_router(wallet_router)
+app.include_router(agent_router)
+app.include_router(rules_router)
 
 ERRORS = {
     NotFound: 404,

@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import uuid4
 
+from app.security import check_password, hash_password
+
 PHONE = re.compile(r"01[0125][0-9]{8}")  # Egyptian mobile number
 
 
@@ -25,6 +27,7 @@ class AccountService:
     def __init__(self, audit):
         self.audit = audit
         self._users = {}
+        self._passwords = {}
         self._support_blocks = set()
         self._blocked_until = {}
         self._lock = threading.Lock()
@@ -46,6 +49,17 @@ class AccountService:
         if user_id not in self._users:
             raise AccountError("account not found")
         return self._users[user_id]
+
+    def set_password(self, user_id, password):
+        self.get(user_id)
+        self._passwords[user_id] = hash_password(password)
+
+    def authenticate(self, phone, password) -> User | None:
+        for user in list(self._users.values()):
+            if user.phone == phone:
+                stored = self._passwords.get(user.id)
+                return user if check_password(password, stored) else None
+        return None
 
     def upgrade(self, actor, user_id):
         self.get(user_id).verified = True
