@@ -19,6 +19,7 @@ class LedgerEntry:
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
+    agent_id: str | None = None
 
 
 class WalletService:
@@ -29,9 +30,13 @@ class WalletService:
         self._ledger = []
         self._lock = threading.RLock()
 
-    def top_up(self, user_id, amount):
+    def top_up(self, user_id, amount, agent_id=None):
         with self._lock:
-            self._add(user_id, "TOP_UP", AVAILABLE, amount)
+            self._ledger.append(
+                LedgerEntry(
+                    user_id, "TOP_UP", AVAILABLE, amount, agent_id=agent_id
+                )
+            )
 
     def available(self, user_id) -> Decimal:
         return self._balance(user_id, AVAILABLE)

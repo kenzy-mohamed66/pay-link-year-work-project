@@ -29,7 +29,7 @@ class AccountService:
         self._blocked_until = {}
         self._lock = threading.Lock()
 
-    def register(self, full_name, phone) -> User:
+    def register(self, full_name, phone, role="CUSTOMER") -> User:
         if not full_name.strip():
             raise AccountError("name is required")
         if not PHONE.fullmatch(phone):
@@ -37,7 +37,7 @@ class AccountService:
         with self._lock:  # two requests cannot take the same phone
             if any(u.phone == phone for u in self._users.values()):
                 raise AccountError("phone number already registered")
-            user = User(str(uuid4()), full_name.strip(), phone)
+            user = User(str(uuid4()), full_name.strip(), phone, role)
             self._users[user.id] = user
         self.audit.record(user.id, "ACCOUNT_REGISTERED", "user", user.id)
         return user

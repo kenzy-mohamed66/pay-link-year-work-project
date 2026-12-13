@@ -1,8 +1,8 @@
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.auth import staff, support
-from app.wiring import accounts
+from app.auth import admin, staff, support
+from app.wiring import accounts, audit
 
 router = APIRouter(tags=["accounts"])
 
@@ -33,3 +33,10 @@ def block(user_id: str, actor: str = Depends(support)):
 def unblock(user_id: str, actor: str = Depends(support)):
     accounts.unblock(actor, user_id)
     return {"blocked": False}
+
+
+@router.post("/admin/agents", status_code=201)
+def add_agent(body: NewAccount, actor: str = Depends(admin)):
+    user = accounts.register(body.full_name, body.phone, role="AGENT")
+    audit.record(actor, "AGENT_ADDED", "user", user.id)
+    return user

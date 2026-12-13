@@ -22,3 +22,9 @@ def staff(x_user_id: str = Header(), x_role: str = Header()) -> str:
     if x_role not in ("ADMIN", "SUPPORT"):
         raise HTTPException(403, "staff only")
     return x_user_id
+
+
+def agent(x_user_id: str = Header(), x_role: str = Header()) -> str:
+    if x_role != "AGENT":
+        raise HTTPException(403, "agents only")
+    return x_user_id
