@@ -1,5 +1,6 @@
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.payments.ports import InsufficientFunds
@@ -15,6 +16,9 @@ class LedgerEntry:
     bucket: str
     amount: Decimal
     payment_id: str | None = None
+    created_at: datetime = field(
+        default_factory=lambda: datetime.now(timezone.utc)
+    )
 
 
 class WalletService:
@@ -34,6 +38,15 @@ class WalletService:
 
     def held(self, user_id) -> Decimal:
         return self._balance(user_id, HELD)
+
+    def history(self, user_id):
+        """Newest first. A hold shows once, not once per bucket."""
+        with self._lock:
+            return [
+                e for e in reversed(self._ledger)
+                if e.user_id == user_id
+                and not (e.bucket == HELD and e.entry_type != "CHARGE")
+            ]
 
     def hold(self, payment):
         # Check and write under one lock, so two payments cannot both pass.

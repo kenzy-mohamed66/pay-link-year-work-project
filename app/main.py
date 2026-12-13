@@ -5,6 +5,9 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from app.accounts.api import router as accounts_router
+from app.accounts.service import AccountError
+from app.wallet.api import router as wallet_router
 from app.catalog.api import router as catalog_router
 from app.catalog.service import CatalogError, NotFound
 from app.payments.api import router as payments_router
@@ -39,9 +42,12 @@ async def lifespan(app):
 app = FastAPI(title="PayLink", version="0.2.0", lifespan=lifespan)
 app.include_router(catalog_router)
 app.include_router(payments_router)
+app.include_router(accounts_router)
+app.include_router(wallet_router)
 
 ERRORS = {
     NotFound: 404,
+    AccountError: 400,
     CatalogError: 400,
     PaymentNotFound: 404,
     UnknownService: 404,

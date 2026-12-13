@@ -10,3 +10,15 @@ def admin(x_user_id: str = Header(), x_role: str = Header()) -> str:
     if x_role != "ADMIN":
         raise HTTPException(403, "admin only")
     return x_user_id
+
+
+def support(x_user_id: str = Header(), x_role: str = Header()) -> str:
+    if x_role != "SUPPORT":
+        raise HTTPException(403, "support only")
+    return x_user_id
+
+
+def staff(x_user_id: str = Header(), x_role: str = Header()) -> str:
+    if x_role not in ("ADMIN", "SUPPORT"):
+        raise HTTPException(403, "staff only")
+    return x_user_id

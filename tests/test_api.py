@@ -29,7 +29,11 @@ def test_create_biller_then_inquire_pay_and_repeat():
     body = {"service_id": service["id"], "fields": {"meter_number": "123"}}
     assert client.post("/bills/inquiry", json=body).json()["total"] == "352.50"
 
-    headers = {"X-User-Id": "sara", "Idempotency-Key": "k1"}
+    account = {"full_name": "Sara Ali", "phone": "01012345678"}
+    user = {"X-User-Id": client.post("/accounts", json=account).json()["id"]}
+    money = {"amount": "500.00", "card_number": "4111111111111111"}
+    client.post("/wallet/top-ups", json=money, headers=user)
+    headers = {**user, "Idempotency-Key": "k1"}
     body["amount"] = "350.00"
     first = client.post("/payments", json=body, headers=headers)
     second = client.post("/payments", json=body, headers=headers)
