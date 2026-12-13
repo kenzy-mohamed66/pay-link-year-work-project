@@ -106,7 +106,8 @@ class PaymentService:
 
         if self._hold(service, payment):
             self._send(service, payment)
-        return payment
+        # The biller's answer was applied to a fresh copy, so read it again.
+        return self.get(payment.id)
 
     def _hold(self, service, payment) -> bool:
         if not service.min_amount <= payment.amount <= service.max_amount:

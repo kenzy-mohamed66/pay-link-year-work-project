@@ -33,7 +33,8 @@ def test_payment_moves_money_and_it_survives_a_restart():
         FixedFee(), AllowAll(), Events(), audit,
     )
 
-    payments.pay(PayRequest(user.id, service.id, Decimal("350.00"), f"k-{user.id}"))
+    request = PayRequest(user.id, service.id, Decimal("350.00"), f"k-{user.id}")
+    assert payments.pay(request).status.value == "COMPLETED"
 
     restarted = PostgresWallet(DSN)
     assert restarted.available(user.id) == Decimal("647.50")
