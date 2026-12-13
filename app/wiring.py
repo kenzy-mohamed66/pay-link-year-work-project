@@ -1,11 +1,14 @@
 """The one place where modules are connected."""
 import os
 
+from app.accounts.service import AccountService
 from app.catalog.service import CatalogService
-from app.dev_stubs import AllowAll, Audit, Events, FakeBiller, FakeWallet, FixedFee
+from app.dev_stubs import Audit, Events, FakeBiller, FixedFee
+from app.fraud.rules import FraudChain
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService
 from app.payments.timeout import TimeoutGateway
+from app.wallet.service import WalletService
 
 database_url = os.getenv("DATABASE_URL")
 audit = Audit()
@@ -20,13 +23,21 @@ else:
     catalog = CatalogService(audit)
     payment_repository = InMemoryPayments()
 
+accounts = AccountService(audit)
+wallet = WalletService()
+
+
+def payments_of(customer_id):
+    return [p for p in payment_repository.all() if p.customer_id == customer_id]
+
+
 payments = PaymentService(
     payments=payment_repository,
     catalog=catalog.payable,
     gateway=TimeoutGateway(FakeBiller(), seconds=10.0),  # Member 3
-    wallet=FakeWallet(),  # Member 1
+    wallet=wallet,
     fees=FixedFee(),  # Member 4
-    fraud=AllowAll(),  # Member 1
+    fraud=FraudChain(accounts, payments_of),
     events=Events(),  # Member 4
     audit=audit,
 )
