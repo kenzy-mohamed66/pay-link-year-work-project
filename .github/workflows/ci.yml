@@ -28,3 +28,18 @@ jobs:
 
       - name: Run tests with coverage
         run: pytest --cov=app --cov-report=term-missing --cov-report=xml
+
+  images-and-stack:
+    needs: build-lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images and start the stack
+        run: docker compose up -d --build
+      - name: Health check
+        run: curl --fail --retry 20 --retry-delay 3 --retry-all-errors http://localhost:8000/health
+      - name: Check the app can read the database
+        run: curl --fail --retry 5 --retry-delay 3 --retry-all-errors http://localhost:8000/catalog/billers
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs
