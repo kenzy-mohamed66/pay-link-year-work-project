@@ -4,6 +4,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from app.config import Rules
 from app.payments.model import Status
 
 
@@ -11,6 +12,8 @@ NOT_SPENT = {Status.REJECTED, Status.FAILED, Status.REFUNDED}
 
 
 class FraudHandler:
+    rules = Rules()
+
     def __init__(self):
         self.next_handler = None
 
@@ -53,18 +56,21 @@ class VelocityHandler(FraudHandler):
             if p.id != payment.id
         ]
 
-        start = now - timedelta(seconds=60)
+        start = now - timedelta(seconds=self.rules.velocity_seconds)
 
         recent = [
             p for p in others
             if start < p.created_at <= now
         ]
 
-        if len(recent) >= 5:
+        if len(recent) >= self.rules.velocity_max:
             self.accounts.block(
-                user, now + timedelta(minutes=10)
+                user, now + timedelta(minutes=self.rules.block_minutes)
             )
-            return "too many payments, account blocked for 10 minutes"
+            return (
+                "too many payments, account blocked for "
+                f"{self.rules.block_minutes} minutes"
+            )
 
         return super().handle(payment)
 
@@ -84,8 +90,10 @@ class DailyLimitHandler(FraudHandler):
             if p.id != payment.id
         ]
 
-        limit = Decimal(
-            "30000" if self.accounts.is_verified(user) else "5000"
+        limit = (
+            self.rules.verified_daily_limit
+            if self.accounts.is_verified(user)
+            else self.rules.basic_daily_limit
         )
 
         today = sum(
@@ -105,11 +113,12 @@ class DailyLimitHandler(FraudHandler):
 
 
 class FraudChain:
-    def __init__(self, accounts, history):
+    def __init__(self, accounts, history, rules=Rules()):
         blocked = BlockedAccountHandler(accounts)
         velocity = VelocityHandler(accounts, history)
         daily_limit = DailyLimitHandler(accounts, history)
 
+        velocity.rules = daily_limit.rules = rules
         blocked.set_next(velocity).set_next(daily_limit)
 
         self.first_handler = blocked
