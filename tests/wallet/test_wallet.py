@@ -64,3 +64,27 @@ def test_two_payments_at_once_never_make_the_balance_negative(wallet):
 
     assert sorted(results) == [False, True]
     assert balances(wallet) == (Decimal("397.50"), Decimal("602.50"))
+
+
+@pytest.mark.parametrize(
+    "agent_id, fee, commission, income",
+    [
+        (None, "2.50", "0", "2.50"),
+        ("agent-1", "2.50", "1.00", "1.50"),
+        ("agent-1", "1.01", "0.40", "0.61"),  # 0.404 is rounded to 0.40
+    ],
+)
+def test_capture_books_fee_income_and_commission_once(
+    wallet, agent_id, fee, commission, income
+):
+    bill = Payment(
+        customer_id="sara",
+        amount=Decimal("100.00"),
+        fee=Decimal(fee),
+        agent_id=agent_id,
+    )
+    wallet.hold(bill)
+    wallet.capture(bill)
+    wallet.capture(bill)
+    assert wallet.available("agent-1") == Decimal(commission)
+    assert wallet.available("PAYLINK") == Decimal(income)
