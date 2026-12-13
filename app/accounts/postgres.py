@@ -4,6 +4,7 @@ import psycopg
 from psycopg.errors import UniqueViolation
 
 from app.accounts.service import PHONE, AccountError, User
+from app.security import check_password, hash_password
 
 
 class PostgresAudit:
@@ -60,6 +61,21 @@ class PostgresAccounts:
         if row is None:
             raise AccountError("account not found")
         return User(str(user_id), *row)
+
+    def set_password(self, user_id, password):
+        self.get(user_id)
+        self._run(
+            "UPDATE app_user SET password_hash = %s WHERE id = %s",
+            hash_password(password), _uuid(user_id),
+        )
+
+    def authenticate(self, phone, password):
+        row = self._run(
+            "SELECT id::text, password_hash FROM app_user WHERE phone = %s", phone
+        )
+        if row is None or not check_password(password, row[1]):
+            return None
+        return self.get(row[0])
 
     def _change(self, actor, user_id, assignment, action):
         self.get(user_id)

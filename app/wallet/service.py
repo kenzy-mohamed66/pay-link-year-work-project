@@ -25,10 +25,15 @@ class LedgerEntry:
 class WalletService:
     """In memory wallet. Balances are always computed from the ledger (FR-5)."""
 
-    def __init__(self, commission_rate=Decimal("0.40")):
+    def __init__(self, commission_rate=Decimal("0.40"), audit=None):
         self.commission_rate = commission_rate
+        self.audit = audit
+        self.rules = None
         self._ledger = []
         self._lock = threading.RLock()
+
+    def rate(self):
+        return self.rules.commission_rate if self.rules else self.commission_rate
 
     def top_up(self, user_id, amount, agent_id=None):
         with self._lock:
@@ -59,6 +64,7 @@ class WalletService:
             user = payment.customer_id
             self._add(user, "HOLD", AVAILABLE, -payment.total, payment.id)
             self._add(user, "HOLD", HELD, payment.total, payment.id)
+        self._record("HOLD", payment, payment.total)
 
     def release(self, payment):
         with self._lock:
@@ -67,6 +73,7 @@ class WalletService:
             user = payment.customer_id
             self._add(user, "HOLD_RELEASE", HELD, -payment.total, payment.id)
             self._add(user, "HOLD_RELEASE", AVAILABLE, payment.total, payment.id)
+        self._record("HOLD_RELEASE", payment, payment.total)
 
     def capture(self, payment):
         with self._lock:
@@ -74,12 +81,22 @@ class WalletService:
                 return
             user = payment.customer_id
             self._add(user, "CHARGE", HELD, -payment.total, payment.id)
-            self._book_fee(payment)
+            commission, income = self._book_fee(payment)
+        self._record("CHARGE", payment, payment.total)
+        if payment.agent_id:
+            self._record("COMMISSION", payment, commission)
+        self._record("FEE_INCOME", payment, income)
+
+    def _record(self, action, payment, amount):
+        """Who, when (set by the audit trail) and why (the payment)."""
+        if self.audit:
+            details = f"{amount} EGP, payment {payment.reference}"
+            self.audit.record("system", action, "payment", payment.id, details)
 
     def _book_fee(self, payment):
         commission = Decimal("0.00")
         if payment.agent_id:
-            commission = (payment.fee * self.commission_rate).quantize(
+            commission = (payment.fee * self.rate()).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             )
             self._add(
@@ -87,6 +104,7 @@ class WalletService:
             )
         income = payment.fee - commission
         self._add(PAYLINK, "FEE_INCOME", AVAILABLE, income, payment.id)
+        return commission, income
 
     def _is_open(self, payment):
         """Held, and not yet captured or released."""
