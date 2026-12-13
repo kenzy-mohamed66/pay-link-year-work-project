@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pytest
 
+from app.config import Rules, load_rules
 from app.fraud.rules import FraudChain
 from app.payments.model import Payment, Status
 
@@ -82,3 +83,20 @@ def test_daily_limit(chain, accounts, history, verified, amount, rejected):
 def test_money_not_spent_does_not_count(chain, history, status):
     history.append(payment("5000.00", NOW - timedelta(hours=1), status))
     assert chain.check(payment()) is None
+
+
+def test_limits_come_from_the_rules(accounts, history):
+    rules = Rules(basic_daily_limit=Decimal("50"))
+    chain = FraudChain(accounts, lambda user_id: history, rules)
+    assert chain.check(payment("50.01")) is not None
+
+
+def test_rules_are_read_from_the_environment():
+    rules = load_rules({"BASIC_DAILY_LIMIT": "4000", "VELOCITY_MAX": "3"})
+    assert (rules.basic_daily_limit, rules.velocity_max) == (Decimal("4000"), 3)
+    assert rules.verified_daily_limit == Decimal("30000")
+
+
+def test_negative_rule_is_refused():
+    with pytest.raises(ValueError):
+        load_rules({"BASIC_DAILY_LIMIT": "-1"})
