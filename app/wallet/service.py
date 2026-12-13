@@ -1,0 +1,88 @@
+import threading
+from dataclasses import dataclass
+from decimal import Decimal
+
+from app.payments.ports import InsufficientFunds
+
+AVAILABLE, HELD = "AVAILABLE", "HELD"
+
+
+@dataclass(frozen=True)
+class LedgerEntry:
+    user_id: str
+    entry_type: str
+    bucket: str
+    amount: Decimal
+    payment_id: str | None = None
+
+
+class WalletService:
+    """In memory wallet. Balances are always computed from the ledger (FR-5)."""
+
+    def __init__(self):
+        self._ledger = []
+        self._lock = threading.RLock()
+
+    def top_up(self, user_id, amount):
+        with self._lock:
+            self._add(user_id, "TOP_UP", AVAILABLE, amount)
+
+    def available(self, user_id) -> Decimal:
+        return self._balance(user_id, AVAILABLE)
+
+    def held(self, user_id) -> Decimal:
+        return self._balance(user_id, HELD)
+
+    def hold(self, payment):
+        # Check and write under one lock, so two payments cannot both pass.
+        with self._lock:
+            if self._has(payment, "HOLD"):
+                return
+            if payment.total > self.available(payment.customer_id):
+                raise InsufficientFunds()
+            user = payment.customer_id
+            self._add(user, "HOLD", AVAILABLE, -payment.total, payment.id)
+            self._add(user, "HOLD", HELD, payment.total, payment.id)
+
+    def release(self, payment):
+        with self._lock:
+            if not self._is_open(payment):
+                return
+            user = payment.customer_id
+            self._add(user, "HOLD_RELEASE", HELD, -payment.total, payment.id)
+            self._add(user, "HOLD_RELEASE", AVAILABLE, payment.total, payment.id)
+
+    def capture(self, payment):
+        with self._lock:
+            if not self._is_open(payment):
+                return
+            user = payment.customer_id
+            self._add(user, "CHARGE", HELD, -payment.total, payment.id)
+
+    def _is_open(self, payment):
+        """Held, and not yet captured or released."""
+        return self._has(payment, "HOLD") and not (
+            self._has(payment, "CHARGE") or self._has(payment, "HOLD_RELEASE")
+        )
+
+    def _has(self, payment, entry_type):
+        return any(
+            e.payment_id == payment.id and e.entry_type == entry_type
+            for e in self._ledger
+        )
+
+    def _add(self, user_id, entry_type, bucket, amount, payment_id=None):
+        self._ledger.append(
+            LedgerEntry(user_id, entry_type, bucket, amount, payment_id)
+        )
+
+    def _balance(self, user_id, bucket):
+        with self._lock:
+            return sum(
+                (
+                    e.amount
+                    for e in self._ledger
+                    if e.user_id == user_id and e.bucket == bucket
+                ),
+                Decimal("0"),
+            )
