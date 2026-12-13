@@ -18,7 +18,7 @@ CREATE TABLE wallet (
 CREATE TABLE ledger_entry (
     id         UUID PRIMARY KEY,
     wallet_id  UUID          NOT NULL REFERENCES wallet,
-    payment_id UUID          REFERENCES payment,
+    payment_id UUID,
     agent_id   UUID          REFERENCES app_user,
     entry_type VARCHAR(20)   NOT NULL,
     bucket     VARCHAR(10)   NOT NULL CHECK (bucket IN ('AVAILABLE','HELD')),

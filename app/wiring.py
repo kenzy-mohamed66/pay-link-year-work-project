@@ -11,20 +11,24 @@ from app.payments.timeout import TimeoutGateway
 from app.wallet.service import WalletService
 
 database_url = os.getenv("DATABASE_URL")
-audit = Audit()
-
 if database_url:
     from app.catalog.postgres_service import PostgresCatalogService
     from app.payments.postgres_repository import PostgresPayments
 
+    from app.accounts.postgres import PostgresAccounts, PostgresAudit
+    from app.wallet.postgres import PostgresWallet
+
+    audit = PostgresAudit(database_url)
+    accounts = PostgresAccounts(audit, database_url)
+    wallet = PostgresWallet(database_url)
     catalog = PostgresCatalogService(audit, database_url)
     payment_repository = PostgresPayments(database_url)
 else:
+    audit = Audit()
+    accounts = AccountService(audit)
+    wallet = WalletService()
     catalog = CatalogService(audit)
     payment_repository = InMemoryPayments()
-
-accounts = AccountService(audit)
-wallet = WalletService()
 
 
 def payments_of(customer_id):

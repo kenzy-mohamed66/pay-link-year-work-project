@@ -32,11 +32,7 @@ class WalletService:
 
     def top_up(self, user_id, amount, agent_id=None):
         with self._lock:
-            self._ledger.append(
-                LedgerEntry(
-                    user_id, "TOP_UP", AVAILABLE, amount, agent_id=agent_id
-                )
-            )
+            self._add(user_id, "TOP_UP", AVAILABLE, amount, agent_id=agent_id)
 
     def available(self, user_id) -> Decimal:
         return self._balance(user_id, AVAILABLE)
@@ -104,9 +100,13 @@ class WalletService:
             for e in self._ledger
         )
 
-    def _add(self, user_id, entry_type, bucket, amount, payment_id=None):
+    def _add(self, user_id, entry_type, bucket, amount,
+             payment_id=None, agent_id=None):
         self._ledger.append(
-            LedgerEntry(user_id, entry_type, bucket, amount, payment_id)
+            LedgerEntry(
+                user_id, entry_type, bucket, amount, payment_id,
+                agent_id=agent_id,
+            )
         )
 
     def _balance(self, user_id, bucket):
