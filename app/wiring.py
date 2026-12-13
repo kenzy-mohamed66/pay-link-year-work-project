@@ -4,6 +4,7 @@ import os
 from app.accounts.service import AccountService
 from app.catalog.service import CatalogService
 from app.dev_stubs import Audit, Events, FakeBiller, FixedFee
+from app.config import load_rules
 from app.fraud.rules import FraudChain
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService
@@ -35,13 +36,16 @@ def payments_of(customer_id):
     return [p for p in payment_repository.all() if p.customer_id == customer_id]
 
 
+rules = load_rules()
+wallet.commission_rate = rules.commission_rate
+
 payments = PaymentService(
     payments=payment_repository,
     catalog=catalog.payable,
     gateway=TimeoutGateway(FakeBiller(), seconds=10.0),  # Member 3
     wallet=wallet,
     fees=FixedFee(),  # Member 4
-    fraud=FraudChain(accounts, payments_of),
+    fraud=FraudChain(accounts, payments_of, rules),
     events=Events(),  # Member 4
     audit=audit,
 )
