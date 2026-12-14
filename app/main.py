@@ -11,6 +11,7 @@ from app.accounts.service import AccountError
 from app.wallet.api import router as wallet_router
 from app.catalog.api import router as catalog_router
 from app.catalog.service import CatalogError, NotFound
+from app.fees.api import router as fees_router
 from app.payments.api import router as payments_router
 from app.payments.service import (
     IdempotencyConflict,
@@ -48,6 +49,7 @@ app.include_router(accounts_router)
 app.include_router(wallet_router)
 app.include_router(agent_router)
 app.include_router(rules_router)
+app.include_router(fees_router)
 
 ERRORS = {
     NotFound: 404,

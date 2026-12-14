@@ -3,8 +3,9 @@ import os
 
 from app.accounts.service import AccountError, AccountService
 from app.catalog.service import CatalogService
-from app.dev_stubs import Audit, Events, FakeBiller, FixedFee
+from app.dev_stubs import Audit, Events, FakeBiller
 from app.config import LiveRules, MemorySettings, load_rules
+from app.fees.service import FeeService, MemoryFees
 from app.fraud.rules import FraudChain
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService
@@ -14,6 +15,7 @@ from app.wallet.service import WalletService
 database_url = os.getenv("DATABASE_URL")
 if database_url:
     from app.catalog.postgres_service import PostgresCatalogService
+    from app.fees.postgres import PostgresFees
     from app.payments.postgres_repository import PostgresPayments
 
     from app.accounts.postgres import PostgresAccounts, PostgresAudit
@@ -26,6 +28,7 @@ if database_url:
     catalog = PostgresCatalogService(audit, database_url)
     payment_repository = PostgresPayments(database_url)
     settings = PostgresSettings(database_url)
+    fee_store = PostgresFees(database_url)
 else:
     audit = Audit()
     accounts = AccountService(audit)
@@ -33,6 +36,7 @@ else:
     catalog = CatalogService(audit)
     payment_repository = InMemoryPayments()
     settings = MemorySettings()
+    fee_store = MemoryFees()
 
 
 def payments_of(customer_id):
@@ -41,6 +45,7 @@ def payments_of(customer_id):
 
 rules = LiveRules(load_rules(), settings)
 wallet.rules, wallet.audit = rules, audit
+fees = FeeService(fee_store)
 
 
 def create_first_admin():
@@ -62,7 +67,7 @@ payments = PaymentService(
     catalog=catalog.payable,
     gateway=TimeoutGateway(FakeBiller(), seconds=10.0),  # Member 3
     wallet=wallet,
-    fees=FixedFee(),  # Member 4
+    fees=fees,
     fraud=FraudChain(accounts, payments_of, rules),
     events=Events(),  # Member 4
     audit=audit,
