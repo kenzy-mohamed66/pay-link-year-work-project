@@ -4,15 +4,9 @@ from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
+from app.fees.strategies import STRATEGIES
+
 CENT = Decimal("0.01")
-
-# The values each kind of rule needs.
-NEEDS = {
-    "FIXED": ("fixed_amount",),
-    "PERCENT": ("percent_rate", "min_fee"),
-    "TIERED": ("tier_threshold", "tier_low_fee", "tier_high_fee"),
-}
-
 
 class FeeError(Exception):
     pass
@@ -100,17 +94,10 @@ class FeeService:
             return Decimal("0.00")
 
         rule = self.store.rule(code) or DEFAULT_RULE
-        if rule.fee_type == "FIXED":
-            fee = rule.fixed_amount
-        elif rule.fee_type == "PERCENT":
-            fee = max(amount * rule.percent_rate / 100, rule.min_fee)
-        elif rule.fee_type == "TIERED":
-            if amount <= rule.tier_threshold:
-                fee = rule.tier_low_fee
-            else:
-                fee = rule.tier_high_fee
-        else:
+        strategy = STRATEGIES.get(rule.fee_type)
+        if strategy is None:
             raise FeeError(f"unknown fee type {rule.fee_type}")
+        fee = strategy.fee(amount, rule)
         return fee.quantize(CENT, rounding=ROUND_HALF_UP)
 
     def rules(self):
@@ -120,9 +107,9 @@ class FeeService:
         return self.store.rule(biller_code.upper())
 
     def set_rule(self, rule: FeeRule):
-        if rule.fee_type not in NEEDS:
-            raise FeeError(f"fee_type must be one of {sorted(NEEDS)}")
-        for name in NEEDS[rule.fee_type]:
+        if rule.fee_type not in STRATEGIES:
+            raise FeeError(f"fee_type must be one of {sorted(STRATEGIES)}")
+        for name in STRATEGIES[rule.fee_type].needs:
             value = getattr(rule, name)
             if value is None or value < 0:
                 raise FeeError(f"{rule.fee_type} needs {name}, zero or more")
