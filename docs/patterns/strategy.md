@@ -47,8 +47,17 @@ changes the rule fields, the API model, the table and the Postgres store;
 `FeeRule` keeps many optional fields; the string key is only checked at run time.
 
 ## Critique
-TODO (write in your own words): what was wrong, unnecessary or risky, what you
-changed, and your verdict (accepted, fixed or rejected) with the reason.
+I think the Strategy version is better than the if/elif: each fee type has its
+own small class, and fee_for is shorter and easier to read.
+One weakness is that the fee type is still a plain string, so the type checker
+cannot catch a wrong name such as "FIXD". The if/elif had the same weakness.
+The risk is limited because set_rule refuses unknown types and the database
+table has a CHECK on fee_type.
+A bigger limit is that adding a fee type is not only a new class. If it needs
+new values, FeeRule, the API model, the table and the Postgres store must
+change too.
+Verdict: accepted. I kept the code as the AI wrote it. My doubt is that if the
+system only ever had these three rules, the if/elif would have been enough.
 
 ## Final code
 See `app/fees/strategies.py` and `app/fees/service.py`.
