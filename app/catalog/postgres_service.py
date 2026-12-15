@@ -191,11 +191,12 @@ class PostgresCatalogService:
         with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
             row = conn.execute(
                 """
-                SELECT s.id, b.code, s.min_amount, s.max_amount,
-                       (s.is_active AND b.is_active) AS is_active
-                FROM biller_service s
-                JOIN biller b ON b.id = s.biller_id
-                WHERE s.id = %s
+               SELECT s.id, b.code, s.min_amount, s.max_amount,
+       s.name,
+       (s.is_active AND b.is_active) AS is_active
+FROM biller_service s
+JOIN biller b ON b.id = s.biller_id
+WHERE s.id = %s
                 """,
                 (self._uuid(service_id),),
             ).fetchone()
@@ -204,13 +205,15 @@ class PostgresCatalogService:
             return None
 
         return Service(
-            str(row["id"]),
-            row["code"],
-            row["min_amount"],
-            row["max_amount"],
-            row["is_active"],
-        )
-
+    id=str(row["id"]),
+    biller_code=row["code"],
+    min_amount=row["min_amount"],
+    max_amount=row["max_amount"],
+    is_active=row["is_active"],
+    service_code=row["name"].upper().replace(" ", "_"),
+    input_fields=tuple(self._input_fields(service_id)),
+)
+        
     def _input_fields(self, service_id, conn=None):
         if conn is not None:
             rows = conn.execute(
@@ -256,3 +259,4 @@ class PostgresCatalogService:
             row["is_active"],
             str(row["id"]),
         )
+

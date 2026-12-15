@@ -21,6 +21,8 @@ class Service:
     min_amount: Decimal
     max_amount: Decimal
     is_active: bool = True
+    service_code: str = ""
+    input_fields: tuple[str, ...] = ()
 
 
 class Wallet(Protocol):  # Member 1. Each call must be safe to repeat per payment.
