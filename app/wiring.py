@@ -3,7 +3,8 @@ import os
 
 from app.accounts.service import AccountError, AccountService
 from app.catalog.service import CatalogService
-from app.dev_stubs import Audit, Events, FakeBiller
+from app.dev_stubs import Audit, Events
+from app.integrations.adapter import BillerGatewayAdapter
 from app.config import LiveRules, MemorySettings, load_rules
 from app.fees.service import FeeService, MemoryFees
 from app.fraud.rules import FraudChain
@@ -65,7 +66,7 @@ create_first_admin()
 payments = PaymentService(
     payments=payment_repository,
     catalog=catalog.payable,
-    gateway=TimeoutGateway(FakeBiller(), seconds=10.0),  # Member 3
+    gateway=TimeoutGateway(BillerGatewayAdapter(), seconds=10.0),  # Member 3
     wallet=wallet,
     fees=fees,
     fraud=FraudChain(accounts, payments_of, rules),
