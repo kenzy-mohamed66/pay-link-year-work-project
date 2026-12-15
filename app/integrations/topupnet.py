@@ -1,7 +1,10 @@
 
-from decimal import Decimal
-from .base import BaseBillerIntegration
+"""TopUpNet asynchronous biller integration."""
 
+from decimal import Decimal
+from uuid import uuid4
+
+from .base import BaseBillerIntegration
 
 class TopUpNetIntegration(BaseBillerIntegration):
 
@@ -15,32 +18,29 @@ class TopUpNetIntegration(BaseBillerIntegration):
         customer_data: dict
     ) -> dict:
 
-        # Validate amount
         if amount <= Decimal("0"):
             return {
                 "success": False,
                 "message": "Invalid payment amount"
             }
 
-        # Validate customer number
         if not customer_data.get("customer_number"):
             return {
                 "success": False,
                 "message": "Customer number is required"
             }
 
-        # Prepare JSON request
         payload = {
             "service_code": service_code,
             "amount": str(amount),
             "customer_number": customer_data["customer_number"]
         }
 
-        # Mock asynchronous response
+        # Generate a unique reference for every payment.
         response = {
             "success": True,
             "status": "PENDING",
-            "biller_reference": "TOP-123456",
+            "biller_reference": f"TOP-{uuid4().hex[:12].upper()}",
             "message": "Payment request accepted"
         }
 
@@ -55,28 +55,28 @@ class TopUpNetIntegration(BaseBillerIntegration):
 
     def handle_callback(self, callback_data: dict) -> dict:
 
-        # Validate callback reference
-        if not callback_data.get("biller_reference"):
+        biller_reference = callback_data.get("biller_reference")
+
+        if not biller_reference:
             return {
                 "success": False,
                 "message": "Missing biller reference"
             }
 
-        # Read callback status
         callback_status = callback_data.get("status")
 
         if callback_status == "SUCCESS":
             return {
                 "success": True,
                 "status": "COMPLETED",
-                "biller_reference": callback_data["biller_reference"]
+                "biller_reference": biller_reference
             }
 
-        elif callback_status == "FAILED":
+        if callback_status == "FAILED":
             return {
                 "success": True,
                 "status": "FAILED",
-                "biller_reference": callback_data["biller_reference"]
+                "biller_reference": biller_reference
             }
 
         return {

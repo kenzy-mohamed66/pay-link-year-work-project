@@ -128,19 +128,36 @@ class PaymentService:
         self._step(payment, payment.hold_funds)
         return True
 
+    
     def _send(self, service, payment):
         self._step(payment, payment.send)
+
         try:
             biller_reference = self.gateway.pay(service, payment)
+
         except BillerRefused as refusal:
-            self.resolve(payment.id, paid=False, reason=str(refusal))
+            self.resolve(
+                payment.id,
+                paid=False,
+                reason=str(refusal)
+            )
+
         except Exception as error:
             # No clear answer: the biller may have taken the money.
             self._mark_unknown(payment, type(error).__name__)
+
         else:
             if biller_reference is not None:
-                self.resolve(payment.id, paid=True, biller_reference=biller_reference)
-
+                self.resolve(
+                    payment.id,
+                    paid=True,
+                    biller_reference=biller_reference
+                )
+            else:
+                # TopUpNet returned PENDING.
+                # Save its biller reference while waiting for callback.
+                self.payments.save(payment)
+                
     def _mark_unknown(self, payment, reason):
         with self.payments.lock(payment.id):
             if payment.status is not Status.SENT_TO_BILLER:
