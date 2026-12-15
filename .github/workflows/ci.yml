@@ -8,6 +8,17 @@ on:
 jobs:
   build-lint-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink_dev
+          POSTGRES_DB: paylink
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U paylink"
+          --health-interval 5s --health-retries 10
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -26,5 +37,26 @@ jobs:
       - name: Lint
         run: ruff check app tests
 
+      - name: Create tables
+        run: |
+          for f in migrations/*.sql; do psql postgresql://paylink:paylink_dev@localhost:5432/paylink -v ON_ERROR_STOP=1 -f $f; done
+
       - name: Run tests with coverage
+        env:
+          TEST_DATABASE_URL: postgresql://paylink:paylink_dev@localhost:5432/paylink
         run: pytest --cov=app --cov-report=term-missing --cov-report=xml
+
+  images-and-stack:
+    needs: build-lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images and start the stack
+        run: docker compose up -d --build
+      - name: Health check
+        run: curl --fail --retry 20 --retry-delay 3 --retry-all-errors http://localhost:8000/health
+      - name: Check the app can read the database
+        run: curl --fail --retry 5 --retry-delay 3 --retry-all-errors http://localhost:8000/catalog/billers
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs

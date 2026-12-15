@@ -9,6 +9,7 @@ services:
       - "5432:5432"
     volumes:
       - db_data:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U paylink -d paylink"]
       interval: 5s
@@ -21,6 +22,9 @@ services:
       - "8000:8000"
     environment:
       DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      ADMIN_PHONE: ${ADMIN_PHONE:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     depends_on:
       db:
         condition: service_healthy
