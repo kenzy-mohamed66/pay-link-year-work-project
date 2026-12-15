@@ -12,6 +12,7 @@ from app.wallet.api import router as wallet_router
 from app.catalog.api import router as catalog_router
 from app.catalog.service import CatalogError, NotFound
 from app.fees.api import router as fees_router
+from app.notifications.api import router as notifications_router
 from app.payments.api import router as payments_router
 from app.payments.service import (
     IdempotencyConflict,
@@ -19,7 +20,7 @@ from app.payments.service import (
     UnknownService,
 )
 from app.rules_api import router as rules_router
-from app.wiring import payments
+from app.wiring import notifications, payments
 
 
 async def retry_loop():
@@ -29,6 +30,10 @@ async def retry_loop():
             await asyncio.to_thread(payments.run_due_retries)
         except Exception:
             logging.getLogger(__name__).exception("retry run failed")
+        try:
+            await asyncio.to_thread(notifications.run_due)
+        except Exception:
+            logging.getLogger(__name__).exception("notification retry failed")
 
 @contextlib.asynccontextmanager
 async def lifespan(app):
@@ -50,6 +55,7 @@ app.include_router(wallet_router)
 app.include_router(agent_router)
 app.include_router(rules_router)
 app.include_router(fees_router)
+app.include_router(notifications_router)
 
 ERRORS = {
     NotFound: 404,
