@@ -93,7 +93,7 @@ Drawbacks it listed:
 - The payload is the mutable `Payment` object, so an observer could change it.
 
 ## Critique
-I checked the design against the assignment, which asks Member 4 to use the
+I checked the design against the assignment, which asks to use the
 Observer pattern for notifications. It matches: `EventBus` is the subject,
 `Observer` is the interface and `ChannelNotifier` is the concrete observer.
 Payment Processing only publishes events and does not know who listens.
@@ -116,8 +116,7 @@ Fixed after the first answer:
   full test run did not catch it. I changed it to use `attach(bus)`. CI runs it
   against PostgreSQL.
 
-Verdict: accepted with these fixes. All tests pass (267 passed, 5 skipped
-locally because they need PostgreSQL).
+Verdict: accepted with these fixes. All tests pass (267 passed, 5 skipped locally because they need PostgreSQL).
 
 ## Final code
 See `app/events.py`, `app/notifications/service.py` and `app/wiring.py`.
