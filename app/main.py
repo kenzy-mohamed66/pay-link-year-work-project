@@ -19,6 +19,7 @@ from app.payments.service import (
     PaymentNotFound,
     UnknownService,
 )
+from app.reconciliation.api import router as reconciliation_router
 from app.rules_api import router as rules_router
 from app.wiring import notifications, payments
 
@@ -56,6 +57,7 @@ app.include_router(agent_router)
 app.include_router(rules_router)
 app.include_router(fees_router)
 app.include_router(notifications_router)
+app.include_router(reconciliation_router)
 
 ERRORS = {
     NotFound: 404,
