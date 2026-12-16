@@ -5,8 +5,12 @@ from decimal import Decimal
 import pytest
 
 from app.dev_stubs import Audit
-from app.events import EventBus
-from app.notifications.service import MemoryNotifications, NotificationService
+from app.events import PAYMENT_COMPLETED, PAYMENT_FAILED, EventBus
+from app.notifications.service import (
+    ChannelNotifier,
+    MemoryNotifications,
+    NotificationService,
+)
 from app.payments.model import Payment, Status
 from tests.payments.conftest import World, request
 
@@ -30,6 +34,8 @@ class Notes:
             MemoryNotifications(), {"SMS": self.sms, "PUSH": self.push},
             self.audit, now=lambda: T0,
         )
+        self.bus = EventBus()
+        self.notifiers = self.service.attach(self.bus)
 
     def by_channel(self, payment_id=None):
         found = self.service.for_user("sara")
@@ -47,7 +53,7 @@ def bill():
 
 def test_completed_payment_sends_an_sms_and_a_push(notes):
     payment = bill()
-    notes.service.on_payment_event("payment.completed", payment)
+    notes.bus.publish(PAYMENT_COMPLETED, payment)
     for provider in (notes.sms, notes.push):
         [(user, message)] = provider.sent
         assert user == "sara"
@@ -58,19 +64,56 @@ def test_completed_payment_sends_an_sms_and_a_push(notes):
 def test_failed_payment_message_has_the_reason(notes):
     payment = bill()
     payment.failure_reason = "E42 meter closed"
-    notes.service.on_payment_event("payment.failed", payment)
+    notes.bus.publish(PAYMENT_FAILED, payment)
     assert "E42 meter closed" in notes.sms.sent[0][1]
 
 
 def test_unknown_events_send_nothing(notes):
-    notes.service.on_payment_event("payment.something", bill())
+    ChannelNotifier(notes.service, "SMS").update("payment.something", bill())
     assert notes.service.for_user("sara") == []
+    assert notes.sms.sent == []
+
+
+def test_attach_gives_one_observer_per_channel(notes):
+    assert sorted(n.channel for n in notes.notifiers) == ["PUSH", "SMS"]
+    assert all(n.service is notes.service for n in notes.notifiers)
+
+
+def test_a_channel_that_breaks_does_not_stop_the_other_channels(notes):
+    class StoreThatLosesSms(MemoryNotifications):
+        def add(self, notification):
+            if notification.channel == "SMS":
+                raise RuntimeError("database refused the SMS row")
+            super().add(notification)
+
+    notes.service.store = StoreThatLosesSms()
+    notes.bus.publish(PAYMENT_COMPLETED, bill())
+    assert notes.sms.sent == []
+    assert len(notes.push.sent) == 1  # Push is its own observer, so it still goes
+
+
+def test_detach_stops_the_notifications(notes):
+    notes.service.detach(notes.bus, notes.notifiers)
+    notes.bus.publish(PAYMENT_COMPLETED, bill())
+    assert notes.sms.sent == notes.push.sent == []
+    assert notes.service.for_user("sara") == []
+
+
+def test_a_new_channel_is_only_a_new_provider():
+    email, audit = Provider(), Audit()
+    service = NotificationService(
+        MemoryNotifications(), {"EMAIL": email}, audit, now=lambda: T0
+    )
+    bus = EventBus()
+    service.attach(bus)
+    bus.publish(PAYMENT_COMPLETED, bill())
+    assert len(email.sent) == 1
 
 
 def test_sms_that_fails_is_retried_and_stops_at_the_first_success(notes):
     notes.sms.down = True
     payment = bill()
-    notes.service.on_payment_event("payment.completed", payment)
+    notes.bus.publish(PAYMENT_COMPLETED, payment)
     sms = notes.by_channel()["SMS"]
     assert (sms.status, sms.attempts) == ("PENDING", 1)
 
@@ -82,7 +125,7 @@ def test_sms_that_fails_is_retried_and_stops_at_the_first_success(notes):
 
 def test_retry_waits_until_it_is_due(notes):
     notes.sms.down = True
-    notes.service.on_payment_event("payment.completed", bill())
+    notes.bus.publish(PAYMENT_COMPLETED, bill())
     sms = notes.by_channel()["SMS"]
     assert notes.service.run_due(sms.next_attempt_at - timedelta(seconds=1)) == 0
     assert sms.attempts == 1
@@ -90,10 +133,7 @@ def test_retry_waits_until_it_is_due(notes):
 
 def test_hard_case_5_payment_completes_sms_retried_then_undelivered():
     notes, world = Notes(), World()
-    bus = EventBus()
-    bus.subscribe("payment.completed", notes.service.on_payment_event)
-    bus.subscribe("payment.failed", notes.service.on_payment_event)
-    world.events = bus
+    world.events = notes.bus
     notes.sms.down = True
     service = world.service()
 
@@ -116,9 +156,7 @@ def test_hard_case_5_payment_completes_sms_retried_then_undelivered():
 
 def test_hard_case_3_refusal_tells_the_customer_the_reason():
     notes, world = Notes(), World()
-    bus = EventBus()
-    bus.subscribe("payment.failed", notes.service.on_payment_event)
-    world.events = bus
+    world.events = notes.bus
     world.biller.refuse_with = "E42 meter closed"
 
     payment = world.service().pay(request())
