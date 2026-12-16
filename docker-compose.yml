@@ -1,3 +1,16 @@
+# The app and the two RabbitMQ workers share one image and the same settings.
+x-paylink: &paylink
+  build: .
+  image: paylink-app:current
+  environment: &paylink-env
+    DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
+    RABBITMQ_URL: amqp://paylink:paylink_dev@rabbitmq:5672/%2F
+  depends_on:
+    db:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:16
@@ -15,19 +28,49 @@ services:
       timeout: 5s
       retries: 10
 
+  # Message broker for payment events. Web UI: http://localhost:15672
+  # (user paylink, password paylink_dev).
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: paylink
+      RABBITMQ_DEFAULT_PASS: paylink_dev
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+
   app:
-    build: .
-    image: paylink-app:current
+    <<: *paylink
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
+      <<: *paylink-env
       AUTH_SECRET: ${AUTH_SECRET:-}
       ADMIN_PHONE: ${ADMIN_PHONE:-}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-    depends_on:
-      db:
-        condition: service_healthy
+
+  # Sends SMS and push messages. SMS_PROVIDER_DOWN=1 shows hard case 5.
+  notifications-worker:
+    <<: *paylink
+    command: ["python", "-m", "app.worker", "notifications"]
+    environment:
+      <<: *paylink-env
+      SMS_PROVIDER_DOWN: ${SMS_PROVIDER_DOWN:-}
+    restart: unless-stopped
+
+  # Keeps Reconciliation's own copy of the payments.
+  reconciliation-worker:
+    <<: *paylink
+    command: ["python", "-m", "app.worker", "reconciliation"]
+    restart: unless-stopped
 
 volumes:
   db_data:
+  rabbitmq_data:

@@ -21,16 +21,18 @@ from app.payments.service import (
 )
 from app.reconciliation.api import router as reconciliation_router
 from app.rules_api import router as rules_router
-from app.wiring import notifications, payments
+from app.wiring import notifications, payments, uses_broker
 
 
 async def retry_loop():
     while True:
         await asyncio.sleep(10)
-        try:
+        try:  # biller re-queries, then events waiting in the outbox
             await asyncio.to_thread(payments.run_due_retries)
         except Exception:
             logging.getLogger(__name__).exception("retry run failed")
+        if uses_broker:
+            continue  # the notifications worker retries the messages
         try:
             await asyncio.to_thread(notifications.run_due)
         except Exception:

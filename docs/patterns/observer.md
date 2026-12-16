@@ -118,5 +118,17 @@ Fixed after the first answer:
 
 Verdict: accepted with these fixes. All tests pass (267 passed, 5 skipped locally because they need PostgreSQL).
 
+## Later: the same observers behind RabbitMQ
+When the events moved onto RabbitMQ (ADR 2), the observers did not change. In
+each worker (`app/worker.py`) RabbitMQ feeds a local `EventBus`, which tells the
+same `ChannelNotifier` observers, and a new `PaymentRecorder` observer for
+Reconciliation. Two changes were needed:
+- Observers now receive a `PaymentEvent` (a JSON-safe snapshot) instead of the
+  `Payment` object, which also removes the drawback that an observer could
+  change the payment.
+- `publish` returns how many observers failed, so the worker can ask RabbitMQ
+  for the message again.
+
 ## Final code
-See `app/events.py`, `app/notifications/service.py` and `app/wiring.py`.
+See `app/events.py`, `app/notifications/service.py`, `app/reconciliation/service.py`,
+`app/worker.py` and `app/wiring.py`.

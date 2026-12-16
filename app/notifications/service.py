@@ -38,8 +38,16 @@ class MemoryNotifications:
     def __init__(self):
         self._items = []
 
-    def add(self, notification):
+    def add(self, notification) -> bool:
+        """False if this payment already has this message on this channel."""
+        if notification.payment_id and any(
+            (n.payment_id, n.channel, n.template_code)
+            == (notification.payment_id, notification.channel, notification.template_code)
+            for n in self._items
+        ):
+            return False
         self._items.append(notification)
+        return True
 
     def save(self, notification):
         pass  # the object is already the stored one
@@ -69,8 +77,8 @@ class ChannelNotifier:
     def __init__(self, service, channel):
         self.service, self.channel = service, channel
 
-    def update(self, name, payment):
-        self.service.notify(self.channel, name, payment)
+    def update(self, name, event):
+        self.service.notify(self.channel, name, event)
 
     def __repr__(self):
         return f"ChannelNotifier({self.channel})"
@@ -105,22 +113,25 @@ class NotificationService:
             for name in TEMPLATES:
                 bus.unsubscribe(name, notifier)
 
-    def notify(self, channel, name, payment):
-        """Create and send the message for one channel; ignores other events."""
+    def notify(self, channel, name, event):
+        """Create and send the message for one channel; ignores other events.
+
+        A broker may deliver the same event twice: the store keeps one message
+        per payment, channel and event, so the customer gets it once."""
         template = TEMPLATES.get(name)
         if template is None:
             return
         message = template.format(
-            reference=payment.reference,
-            amount=f"{payment.amount:.2f}",
-            fee=f"{payment.fee:.2f}",
-            reason=payment.failure_reason or "refused by the biller",
+            reference=event.reference,
+            amount=f"{event.amount:.2f}",
+            fee=f"{event.fee:.2f}",
+            reason=event.failure_reason or "refused by the biller",
         )
         notification = Notification(
-            payment.customer_id, payment.id, channel, name, message
+            event.customer_id, event.payment_id, channel, name, message
         )
-        self.store.add(notification)
-        self._attempt(notification)
+        if self.store.add(notification):
+            self._attempt(notification)
 
     def run_due(self, now=None) -> int:
         """Try again every message whose retry time has come. Call on a timer."""

@@ -19,6 +19,15 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U paylink"
           --health-interval 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.13
+        env:
+          RABBITMQ_DEFAULT_USER: paylink
+          RABBITMQ_DEFAULT_PASS: paylink_dev
+        ports: ['5672:5672']
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 10s --health-retries 20
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -44,6 +53,7 @@ jobs:
       - name: Run tests with coverage
         env:
           TEST_DATABASE_URL: postgresql://paylink:paylink_dev@localhost:5432/paylink
+          TEST_RABBITMQ_URL: amqp://paylink:paylink_dev@localhost:5672/%2F
         run: pytest --cov=app --cov-report=term-missing --cov-report=xml
 
   images-and-stack:

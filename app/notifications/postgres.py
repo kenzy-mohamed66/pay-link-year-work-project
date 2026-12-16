@@ -21,14 +21,19 @@ class PostgresNotifications:
             cursor = conn.execute(sql, params)
             return cursor.fetchall() if cursor.description else []
 
-    def add(self, n):
-        self._rows(
+    def add(self, n) -> bool:
+        """False if this payment already has this message on this channel
+        (the unique index notification_once)."""
+        rows = self._rows(
             "INSERT INTO notification (id, user_id, payment_id, channel,"
             " template_code, message, status, attempts, last_attempt_at,"
-            " next_attempt_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " next_attempt_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)"
+            " ON CONFLICT (payment_id, channel, template_code) DO NOTHING"
+            " RETURNING id",
             n.id, n.user_id, n.payment_id, n.channel, n.template_code, n.message,
             n.status, n.attempts, n.last_attempt_at, n.next_attempt_at,
         )
+        return bool(rows)
 
     def save(self, n):
         self._rows(
