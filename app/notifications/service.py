@@ -4,14 +4,16 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+from app.events import PAYMENT_COMPLETED, PAYMENT_FAILED
+
 log = logging.getLogger(__name__)
 
 TEMPLATES = {
-    "payment.completed": (
+    PAYMENT_COMPLETED: (
         "PayLink: your payment {reference} of {amount} EGP (fee {fee} EGP) "
         "was completed."
     ),
-    "payment.failed": (
+    PAYMENT_FAILED: (
         "PayLink: your payment {reference} of {amount} EGP failed: {reason}. "
         "Your money was returned to your wallet."
     ),
@@ -59,9 +61,27 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
+class ChannelNotifier:
+    """Concrete observer: sends one channel's message (SMS, PUSH...) for a
+    payment event. Each channel is its own observer, so the event bus keeps a
+    failure in one channel from stopping the others."""
+
+    def __init__(self, service, channel):
+        self.service, self.channel = service, channel
+
+    def update(self, name, payment):
+        self.service.notify(self.channel, name, payment)
+
+    def __repr__(self):
+        return f"ChannelNotifier({self.channel})"
+
+
 class NotificationService:
-    """Observer of payment events. providers maps a channel to an object with
-    send(user_id, message), which raises when the provider is down.
+    """Builds, stores and delivers notifications. providers maps a channel to an
+    object with send(user_id, message), which raises when the provider is down.
+
+    attach(bus) subscribes one ChannelNotifier per provider to every event that
+    has a template; a new channel needs only a new provider.
 
     A failed message is tried again after each gap in retry_minutes (3 retries),
     then marked UNDELIVERED. Retries run from run_due(), on a timer, so a slow or
@@ -72,7 +92,21 @@ class NotificationService:
         self.store, self.providers, self.audit, self.now = store, providers, audit, now
         self.gaps = [timedelta(minutes=m) for m in retry_minutes]
 
-    def on_payment_event(self, name, payment):
+    def attach(self, bus):
+        """Subscribe one observer per channel. Returns them, for detach()."""
+        notifiers = [ChannelNotifier(self, channel) for channel in self.providers]
+        for notifier in notifiers:
+            for name in TEMPLATES:
+                bus.subscribe(name, notifier)
+        return notifiers
+
+    def detach(self, bus, notifiers):
+        for notifier in notifiers:
+            for name in TEMPLATES:
+                bus.unsubscribe(name, notifier)
+
+    def notify(self, channel, name, payment):
+        """Create and send the message for one channel; ignores other events."""
         template = TEMPLATES.get(name)
         if template is None:
             return
@@ -82,12 +116,11 @@ class NotificationService:
             fee=f"{payment.fee:.2f}",
             reason=payment.failure_reason or "refused by the biller",
         )
-        for channel in self.providers:
-            notification = Notification(
-                payment.customer_id, payment.id, channel, name, message
-            )
-            self.store.add(notification)
-            self._attempt(notification)
+        notification = Notification(
+            payment.customer_id, payment.id, channel, name, message
+        )
+        self.store.add(notification)
+        self._attempt(notification)
 
     def run_due(self, now=None) -> int:
         """Try again every message whose retry time has come. Call on a timer."""
