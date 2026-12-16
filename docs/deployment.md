@@ -5,9 +5,11 @@
 
 1. The running image `paylink-app:current` is kept as `paylink-app:previous`.
 2. The new image is built and becomes `paylink-app:current`.
-3. The database starts and `scripts/migrate.sh` applies the new SQL files in
-   `migrations/` (each file once; applied files are recorded in `schema_migrations`).
-4. The app starts and `/health` is checked for up to about a minute.
+3. The database and RabbitMQ start and `scripts/migrate.sh` applies the new SQL
+   files in `migrations/` (each file once; applied files are recorded in
+   `schema_migrations`).
+4. The app and the two workers (`notifications-worker`, `reconciliation-worker`,
+   same image) start, and `/health` is checked for up to about a minute.
 5. If the check fails, `scripts/rollback.sh` runs automatically and the step still
    ends red, so the failed version is noticed.
 
@@ -21,7 +23,8 @@ repository variable `DEPLOY_ENABLED = true` and uses the secrets `AUTH_SECRET`,
 ```
 bash scripts/rollback.sh
 ```
-It puts `paylink-app:previous` back and checks `/health`. Data is not touched.
+It puts `paylink-app:previous` back for the app and both workers and checks
+`/health`. Data is not touched; events still waiting in RabbitMQ are kept.
 
 ## Limits
 - Migrations only add things, so the previous image still works after a new one ran.

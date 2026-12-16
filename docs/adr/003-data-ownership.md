@@ -22,10 +22,10 @@ One database, one owner per table.
 | Accounts and Wallet | app_user, wallet, ledger_entry |
 | Fraud Checks | no table of its own; asks Wallet and Payments |
 | Biller Catalog | biller, biller_service, service_input_field |
-| Payment Processing | payment, payment_status_history |
+| Payment Processing | payment, payment_status_history, outbox_event |
 | Fees and Commissions | fee_rule, promotion, system_setting |
 | Notifications | notification |
-| Reconciliation | settlement_file, reconciliation_item |
+| Reconciliation | settlement_file, reconciliation_item, reconciliation_payment (its copy of payment results, filled from events, see ADR 2) |
 | Shared, append only | audit_log |
 
 ## Consequences
