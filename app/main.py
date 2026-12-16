@@ -17,6 +17,14 @@ from app.payments.service import (
     PaymentNotFound,
     UnknownService,
 )
+from app.refunds.api import router as refunds_router
+from app.refunds.service import (
+    DuplicateRefund,
+    NotYourPayment,
+    RefundConflict,
+    RefundError,
+    RefundNotFound,
+)
 from app.rules_api import router as rules_router
 from app.wiring import payments
 
@@ -48,6 +56,7 @@ app.include_router(accounts_router)
 app.include_router(wallet_router)
 app.include_router(agent_router)
 app.include_router(rules_router)
+app.include_router(refunds_router)
 
 ERRORS = {
     NotFound: 404,
@@ -56,6 +65,11 @@ ERRORS = {
     PaymentNotFound: 404,
     UnknownService: 404,
     IdempotencyConflict: 409,
+    RefundError: 400,
+    RefundNotFound: 404,
+    NotYourPayment: 403,
+    DuplicateRefund: 409,
+    RefundConflict: 409,
     TimeoutError: 503,  # bill inquiry only; payments become UNKNOWN
 }
 

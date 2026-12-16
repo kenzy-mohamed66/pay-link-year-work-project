@@ -189,10 +189,14 @@ class PostgresPayments:
             payment._persisted_history_count = len(payment.history)
 
     def get(self, payment_id):
+        try:
+            key = _uuid(payment_id)
+        except ValueError:
+            return None  # not a valid ID, so there is no such payment
         with self._connection() as conn:
             row = conn.execute(
                 "SELECT * FROM payment WHERE id = %s",
-                (_uuid(payment_id),),
+                (key,),
             ).fetchone()
             return self._to_payment(conn, row) if row else None
 

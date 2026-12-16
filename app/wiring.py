@@ -9,6 +9,7 @@ from app.fraud.rules import FraudChain
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService
 from app.payments.timeout import TimeoutGateway
+from app.refunds.service import MemoryRefunds, RefundService
 from app.wallet.service import WalletService
 
 database_url = os.getenv("DATABASE_URL")
@@ -17,6 +18,7 @@ if database_url:
     from app.payments.postgres_repository import PostgresPayments
 
     from app.accounts.postgres import PostgresAccounts, PostgresAudit
+    from app.refunds.postgres import PostgresRefunds
     from app.settings_postgres import PostgresSettings
     from app.wallet.postgres import PostgresWallet
 
@@ -26,6 +28,7 @@ if database_url:
     catalog = PostgresCatalogService(audit, database_url)
     payment_repository = PostgresPayments(database_url)
     settings = PostgresSettings(database_url)
+    refund_store = PostgresRefunds(database_url)
 else:
     audit = Audit()
     accounts = AccountService(audit)
@@ -33,6 +36,7 @@ else:
     catalog = CatalogService(audit)
     payment_repository = InMemoryPayments()
     settings = MemorySettings()
+    refund_store = MemoryRefunds()
 
 
 def payments_of(customer_id):
@@ -67,3 +71,5 @@ payments = PaymentService(
     events=Events(),  # Member 4
     audit=audit,
 )
+
+refunds = RefundService(payments, wallet, audit, refund_store)
