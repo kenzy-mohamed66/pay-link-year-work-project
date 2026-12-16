@@ -9,10 +9,10 @@ if docker image inspect paylink-app:current >/dev/null 2>&1; then
     docker tag paylink-app:current paylink-app:previous
 fi
 
-docker compose build app
-docker compose up -d --wait db
+docker compose build app  # one image for the app and both workers
+docker compose up -d --wait db rabbitmq
 bash scripts/migrate.sh
-docker compose up -d app
+docker compose up -d --no-build app notifications-worker reconciliation-worker
 
 if curl -fs --retry 20 --retry-delay 3 --retry-all-errors "$HEALTH_URL" >/dev/null; then
     echo "deployed: the health check passed"

@@ -1,5 +1,6 @@
 """PostgreSQL implementation of the payment repository port."""
 
+import logging
 from contextlib import contextmanager
 from threading import local
 from uuid import UUID
@@ -9,8 +10,11 @@ from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.events import PaymentEvent
 from app.payments.model import Payment, Status
 from app.payments.repository import DuplicateKey
+
+log = logging.getLogger(__name__)
 
 
 def _uuid(value):
@@ -134,8 +138,9 @@ class PostgresPayments:
             ).fetchone()
             return self._to_payment(conn, row) if row else None
 
-    def save(self, payment):
-        """Update a payment and append only its new history entries."""
+    def save(self, payment, events=()):
+        """Update a payment, append its new history entries and store its events
+        in the outbox, all in one transaction."""
         with self._connection() as conn:
             conn.execute(
                 """
@@ -186,7 +191,44 @@ class PostgresPayments:
                     ),
                 )
 
+            for event in events:
+                conn.execute(
+                    "INSERT INTO outbox_event (id, name, payload) VALUES (%s, %s, %s)",
+                    (_uuid(event.event_id), event.name, Jsonb(event.to_dict())),
+                )
+
             payment._persisted_history_count = len(payment.history)
+
+    def relay_events(self, publish, limit=100) -> int:
+        """Publish unsent events in order; stop at the first failure.
+
+        SKIP LOCKED lets two relays (a request and the timer) run at once
+        without sending the same event twice. If the process stops after
+        publishing but before the commit, the event is sent again: consumers
+        must accept a repeated event.
+        """
+        sent = 0
+        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+            with conn.transaction():
+                rows = conn.execute(
+                    "SELECT seq, payload FROM outbox_event WHERE sent_at IS NULL"
+                    " ORDER BY seq LIMIT %s FOR UPDATE SKIP LOCKED",
+                    (limit,),
+                ).fetchall()
+                for row in rows:
+                    event = PaymentEvent.from_dict(row["payload"])
+                    try:
+                        publish(event.name, event)
+                    except Exception:
+                        log.warning("event %s not sent, will retry", event.name,
+                                    exc_info=True)
+                        break
+                    conn.execute(
+                        "UPDATE outbox_event SET sent_at = now() WHERE seq = %s",
+                        (row["seq"],),
+                    )
+                    sent += 1
+        return sent
 
     def get(self, payment_id):
         try:

@@ -99,11 +99,13 @@ class CatalogService:
             return None
         biller = self._billers[service.biller_id]
         return Service(
-            service.id,
-            biller.code,
-            service.min_amount,
-            service.max_amount,
-            service.is_active and biller.is_active,
+            id=service.id,
+            biller_code=biller.code,
+            min_amount=service.min_amount,
+            max_amount=service.max_amount,
+            is_active=service.is_active and biller.is_active,
+            service_code=service.name.upper().replace(" ", "_"),
+            input_fields=tuple(service.input_fields),
         )
 
     def _find(self, table, key):

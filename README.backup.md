@@ -38,3 +38,32 @@ To be decided and declared in Phase 1 (language, framework, relational database,
 - `main` is protected: work in a branch and open a pull request.
 - Another teammate reviews every pull request before merge.
 - Name the AI tool in the commit message when AI wrote more than half of a change.
+
+## Phase 2 – (Mariam waleed): Biller Integration and Payment Reliability
+
+### Biller Integrations
+Implemented integrations for:
+- **ElectroCo:** Electricity bill payment integration.
+- **AquaCo:** Water bill payment integration.
+- **TopUpNet:** Mobile top-up integration with asynchronous payment handling.
+
+### Design Patterns
+- **Adapter Pattern:** `BillerGatewayAdapter` connects the payment system to different biller integrations through a common interface.
+- **Factory Pattern:** `BillerIntegrationFactory` creates the required biller integration based on its name.
+
+### Payment Reliability
+- **Timeout Handling:** Prevents slow biller responses from blocking payment processing indefinitely.
+- **Retry Mechanism:** Retries unknown payment outcomes using scheduled delays.
+- **Recovery:** Recovers payments left in an intermediate state after application restart.
+- **Callback Handling:** Processes asynchronous TopUpNet payment results.
+- **Duplicate Callback Protection:** Prevents the same callback from settling a payment more than once.
+
+### Testing
+The implementation was tested as part of the project test suite.
+
+Latest full test result: **194 passed, 2 skipped**.
+
+### Important Notes
+- TopUpNet payments initially remain in `PENDING` until a callback is received.
+- Unknown payment outcomes keep the wallet amount held until the payment is resolved.
+- The current biller integrations use mock responses and require real provider APIs and callback authentication before production deployment.

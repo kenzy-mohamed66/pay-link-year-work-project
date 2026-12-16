@@ -164,6 +164,28 @@ entity "reconciliation_item" as reconciliation_item {
   * reviewed : BOOLEAN
 }
 
+entity "outbox_event" as outbox_event {
+  * seq : BIGSERIAL <<PK>>
+  --
+  * id : UUID  -- event_id
+  * name : VARCHAR(50)
+  * payload : JSONB  -- the PaymentEvent
+  * created_at : TIMESTAMP
+  sent_at : TIMESTAMP  -- NULL until RabbitMQ confirms
+}
+
+entity "reconciliation_payment" as reconciliation_payment {
+  * payment_id : UUID <<PK>>  -- copy, no FK (ADR 3)
+  --
+  * reference : VARCHAR(40)
+  * service_id : UUID
+  * amount : DECIMAL(12,2)
+  * status : VARCHAR(20)
+  * awaiting_reconciliation : BOOLEAN
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP  -- time of the last event applied
+}
+
 app_user ||--|| wallet : owns
 wallet ||--o{ ledger_entry : has
 payment |o--o{ ledger_entry : creates
@@ -182,4 +204,6 @@ app_user |o--o{ system_setting : edits
 biller ||--o{ settlement_file : sends
 settlement_file ||--o{ reconciliation_item : contains
 payment |o--o{ reconciliation_item : "compared with"
+payment ||..o{ outbox_event : "announced by"
+payment ||..o| reconciliation_payment : "copied by events"
 @enduml

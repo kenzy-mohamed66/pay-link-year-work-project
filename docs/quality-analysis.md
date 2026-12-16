@@ -24,9 +24,10 @@ SENT_TO_BILLER are moved to Unknown in the same way, so no payment is lost or
 refunded by mistake. This limits the damage but does not meet the target alone:
 requests to a dead biller still occupy the shared request pool. A per-biller
 concurrency limit or a circuit breaker is needed.
-Notifications and Reconciliation will be consumed through a broker. A broker outage
-must not stop payments: publishing is already isolated, because a failed publish is
-logged and never undoes a payment (hard case 5).
+Notifications and Reconciliation are consumed through RabbitMQ by their own worker
+containers (ADR 2). A broker outage does not stop payments: each event is saved in
+an outbox in the payment's transaction and sent when the broker is back, and a
+stopped worker loses nothing because the queues are durable (hard case 5).
 The application and the database are each a single point of failure in the local
 deployment; the pipeline adds a health check and a documented rollback step.
 

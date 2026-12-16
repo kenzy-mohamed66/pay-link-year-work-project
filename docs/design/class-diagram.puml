@@ -172,6 +172,30 @@ class Notification {
 AppUser "1" -- "0..*" Notification : receives
 Payment "0..1" -- "0..*" Notification : triggers
 
+' Observer pattern: the event bus is the subject, one observer per channel
+interface Observer {
+  update(name, payment)
+}
+class EventBus {
+  subscribe(name, observer)
+  unsubscribe(name, observer)
+  publish(name, payment)
+}
+class ChannelNotifier {
+  channel : SMS | EMAIL | PUSH
+  update(name, payment)
+}
+class NotificationService {
+  attach(bus)
+  detach(bus, notifiers)
+  notify(channel, name, payment)
+  run_due(now)
+}
+EventBus o-- "0..*" Observer : tells
+Observer <|.. ChannelNotifier
+ChannelNotifier --> NotificationService : notify
+NotificationService ..> Notification : creates
+
 ' ===== Reconciliation =====
 class SettlementFile {
   fileDate
