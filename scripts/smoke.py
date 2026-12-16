@@ -1,8 +1,10 @@
-"""Pays one bill through the running stack: login, top up, inquiry, pay, repeat."""
+"""Pays one bill through the running stack: login, top up, inquiry, pay, repeat,
+then waits for the SMS and push sent by the notifications worker via RabbitMQ."""
 import json
 import os
 import random
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -62,4 +64,14 @@ again = call("POST", "/payments", pay, customer, key)
 check("repeated request returns the same payment", again["id"], first["id"])
 check("wallet", call("GET", "/wallet", token=customer),
       {"available": "647.50", "held": "0.00"})
+
+# app -> outbox -> RabbitMQ -> notifications worker -> SMS and push
+for _ in range(30):
+    sent = [n for n in call("GET", "/notifications", token=customer)
+            if n["payment_id"] == first["id"] and n["status"] == "SENT"]
+    if len(sent) == 2:
+        break
+    time.sleep(1)
+check("SMS and push sent through RabbitMQ", sorted(n["channel"] for n in sent),
+      ["PUSH", "SMS"])
 print("smoke test passed")
