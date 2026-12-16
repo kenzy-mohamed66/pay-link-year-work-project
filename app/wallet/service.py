@@ -87,6 +87,20 @@ class WalletService:
             self._record("COMMISSION", payment, commission)
         self._record("FEE_INCOME", payment, income)
 
+    def refund(self, payment) -> bool:
+        """Gives a charged payment back to the customer, once (FR-27).
+
+        The money comes from PayLink's own account, so the ledger shows both sides.
+        The agent's commission is not taken back."""
+        with self._lock:
+            if not self._has(payment, "CHARGE") or self._has(payment, "REFUND"):
+                return False
+            user = payment.customer_id
+            self._add(user, "REFUND", AVAILABLE, payment.total, payment.id)
+            self._add(PAYLINK, "REFUND", AVAILABLE, -payment.total, payment.id)
+        self._record("REFUND", payment, payment.total)
+        return True
+
     def _record(self, action, payment, amount):
         """Who, when (set by the audit trail) and why (the payment)."""
         if self.audit:

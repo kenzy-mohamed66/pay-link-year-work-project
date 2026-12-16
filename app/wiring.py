@@ -14,6 +14,7 @@ from app.fraud.rules import FraudChain
 from app.payments.repository import InMemoryPayments
 from app.payments.service import PaymentService
 from app.payments.timeout import TimeoutGateway
+from app.refunds.service import MemoryRefunds, RefundService
 from app.reconciliation.service import MemoryReconciliation, ReconciliationService
 from app.wallet.service import WalletService
 
@@ -26,6 +27,7 @@ if database_url:
     from app.payments.postgres_repository import PostgresPayments
 
     from app.accounts.postgres import PostgresAccounts, PostgresAudit
+    from app.refunds.postgres import PostgresRefunds
     from app.settings_postgres import PostgresSettings
     from app.wallet.postgres import PostgresWallet
 
@@ -35,6 +37,7 @@ if database_url:
     catalog = PostgresCatalogService(audit, database_url)
     payment_repository = PostgresPayments(database_url)
     settings = PostgresSettings(database_url)
+    refund_store = PostgresRefunds(database_url)
     fee_store = PostgresFees(database_url)
     notification_store = PostgresNotifications(database_url)
     reconciliation_store = PostgresReconciliation(database_url)
@@ -45,6 +48,7 @@ else:
     catalog = CatalogService(audit)
     payment_repository = InMemoryPayments()
     settings = MemorySettings()
+    refund_store = MemoryRefunds()
     fee_store = MemoryFees()
     notification_store = MemoryNotifications()
     reconciliation_store = MemoryReconciliation()
@@ -107,6 +111,7 @@ payments = PaymentService(
     audit=audit,
 )
 
+refunds = RefundService(payments, wallet, audit, refund_store)
 # Reconciliation: compares a biller's settlement file with its own copy of the
 # payments, filled from payment events (FR-26, ADR 3).
 reconciliation = ReconciliationService(
