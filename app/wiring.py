@@ -3,7 +3,10 @@ import os
 
 from app.accounts.service import AccountError, AccountService
 from app.catalog.service import CatalogService
-from app.dev_stubs import Audit, Events
+from app.dev_stubs import Audit
+from app.events import EventBus
+from app.notifications.providers import SimulatedProvider
+from app.notifications.service import MemoryNotifications, NotificationService
 from app.integrations.adapter import BillerGatewayAdapter
 from app.config import LiveRules, MemorySettings, load_rules
 from app.fees.service import FeeService, MemoryFees
@@ -17,6 +20,7 @@ database_url = os.getenv("DATABASE_URL")
 if database_url:
     from app.catalog.postgres_service import PostgresCatalogService
     from app.fees.postgres import PostgresFees
+    from app.notifications.postgres import PostgresNotifications
     from app.payments.postgres_repository import PostgresPayments
 
     from app.accounts.postgres import PostgresAccounts, PostgresAudit
@@ -30,6 +34,7 @@ if database_url:
     payment_repository = PostgresPayments(database_url)
     settings = PostgresSettings(database_url)
     fee_store = PostgresFees(database_url)
+    notification_store = PostgresNotifications(database_url)
 else:
     audit = Audit()
     accounts = AccountService(audit)
@@ -38,6 +43,7 @@ else:
     payment_repository = InMemoryPayments()
     settings = MemorySettings()
     fee_store = MemoryFees()
+    notification_store = MemoryNotifications()
 
 
 def payments_of(customer_id):
@@ -47,6 +53,20 @@ def payments_of(customer_id):
 rules = LiveRules(load_rules(), settings)
 wallet.rules, wallet.audit = rules, audit
 fees = FeeService(fee_store)
+
+# Observer pattern: Notifications listens to payment events.
+# SMS_PROVIDER_DOWN=1 makes the simulated SMS provider fail (hard case 5 demo).
+notifications = NotificationService(
+    notification_store,
+    {
+        "SMS": SimulatedProvider("SMS", down=os.getenv("SMS_PROVIDER_DOWN") == "1"),
+        "PUSH": SimulatedProvider("PUSH"),
+    },
+    audit,
+)
+events = EventBus()
+events.subscribe("payment.completed", notifications.on_payment_event)
+events.subscribe("payment.failed", notifications.on_payment_event)
 
 
 def create_first_admin():
@@ -70,6 +90,6 @@ payments = PaymentService(
     wallet=wallet,
     fees=fees,
     fraud=FraudChain(accounts, payments_of, rules),
-    events=Events(),  # Member 4
+    events=events,
     audit=audit,
 )
