@@ -49,14 +49,35 @@ jobs:
   images-and-stack:
     needs: build-lint-test
     runs-on: ubuntu-latest
+    env:
+      ADMIN_PHONE: "01000000000"
+      ADMIN_PASSWORD: ci-only-password-1
     steps:
       - uses: actions/checkout@v4
-      - name: Build images and start the stack
-        run: docker compose up -d --build
-      - name: Health check
-        run: curl --fail --retry 20 --retry-delay 3 --retry-all-errors http://localhost:8000/health
-      - name: Check the app can read the database
-        run: curl --fail --retry 5 --retry-delay 3 --retry-all-errors http://localhost:8000/catalog/billers
+      - name: Deploy the stack (build, migrate, health check)
+        run: bash scripts/deploy.sh
+      - name: Pay one bill through the running stack
+        run: python3 scripts/smoke.py
+      - name: Roll back to the previous version
+        run: |
+          docker tag paylink-app:current paylink-app:previous
+          bash scripts/rollback.sh
       - name: Show logs if something failed
         if: failure()
         run: docker compose logs
+
+  deploy:
+    # Runs on a machine that has Docker and a self-hosted runner. Turn it on by
+    # adding the repository variable DEPLOY_ENABLED = true.
+    needs: [build-lint-test, images-and-stack]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: self-hosted
+    env:
+      AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+      ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy, with an automatic rollback if the health check fails
+        shell: bash
+        run: bash scripts/deploy.sh
