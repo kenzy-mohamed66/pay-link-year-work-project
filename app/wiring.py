@@ -58,7 +58,6 @@ rules = LiveRules(load_rules(), settings)
 wallet.rules, wallet.audit = rules, audit
 fees = FeeService(fee_store)
 
-# Observer pattern: Notifications observes payment events.
 # SMS_PROVIDER_DOWN=1 makes the simulated SMS provider fail (hard case 5 demo).
 notifications = NotificationService(
     notification_store,
@@ -68,8 +67,19 @@ notifications = NotificationService(
     },
     audit,
 )
-events = EventBus()  # the subject; PaymentService publishes to it
-notifications.attach(events)  # one observer per channel (SMS, PUSH)
+
+# Payment events (Observer pattern, ADR 2). With RABBITMQ_URL the app publishes
+# to RabbitMQ and the workers (app/worker.py) run the observers; without it, as
+# in tests and local runs, the in-process EventBus tells them directly.
+rabbitmq_url = os.getenv("RABBITMQ_URL")
+uses_broker = bool(rabbitmq_url)
+events = EventBus()
+if uses_broker:
+    from app.broker import RabbitPublisher
+
+    publisher = RabbitPublisher(rabbitmq_url)
+else:
+    publisher = events
 
 
 def create_first_admin():
@@ -93,15 +103,16 @@ payments = PaymentService(
     wallet=wallet,
     fees=fees,
     fraud=FraudChain(accounts, payments_of, rules),
-    events=events,
+    events=publisher,  # every event is first saved in the outbox
     audit=audit,
 )
 
-# Reconciliation: compares a biller's settlement file with our payments (FR-26).
+# Reconciliation: compares a biller's settlement file with its own copy of the
+# payments, filled from payment events (FR-26, ADR 3).
 reconciliation = ReconciliationService(
-    reconciliation_store,
-    payments,
-    payment_repository.all,
-    catalog.payable,
-    audit,
+    reconciliation_store, payments, catalog.payable, audit
 )
+
+if not uses_broker:
+    notifications.attach(events)  # one observer per channel (SMS, PUSH)
+    reconciliation.attach(events)

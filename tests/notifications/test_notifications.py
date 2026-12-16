@@ -98,7 +98,7 @@ def test_a_channel_that_breaks_does_not_stop_the_other_channels(notes):
         def add(self, notification):
             if notification.channel == "SMS":
                 raise RuntimeError("database refused the SMS row")
-            super().add(notification)
+            return super().add(notification)
 
     notes.service.store = StoreThatLosesSms()
     announce(notes, PAYMENT_COMPLETED, bill())

@@ -1,4 +1,9 @@
-"""Reconciliation (FR-26): compare the biller's settlement file with our payments."""
+"""Reconciliation (FR-26): compare the biller's settlement file with our payments.
+
+Reconciliation keeps its own copy of the payments (PaymentRecord), filled from
+payment events, and never reads the payments table (ADR 3). Only Payments may
+change a payment, so an Unknown payment is resolved through PaymentService.
+"""
 import csv
 import io
 from collections import Counter
@@ -8,6 +13,7 @@ from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+from app.events import PAYMENT_EVENTS
 from app.payments.model import Status
 
 CAIRO = ZoneInfo("Africa/Cairo")
@@ -80,9 +86,54 @@ def parse_settlement(content: str):
     return lines
 
 
+@dataclass
+class PaymentRecord:
+    """Reconciliation's copy of a payment, as the last event described it."""
+
+    id: str
+    reference: str
+    service_id: str
+    amount: Decimal
+    status: Status
+    awaiting_reconciliation: bool
+    created_at: datetime
+    updated_at: datetime  # occurred_at of the event: an older one never wins
+
+    @classmethod
+    def of(cls, event):
+        return cls(
+            event.payment_id, event.reference, event.service_id, event.amount,
+            Status(event.status), event.awaiting_reconciliation, event.created_at,
+            event.occurred_at,
+        )
+
+
+class PaymentRecorder:
+    """Concrete observer: copies every payment event into reconciliation's data."""
+
+    def __init__(self, service):
+        self.service = service
+
+    def update(self, name, event):
+        self.service.record(event)
+
+    def __repr__(self):
+        return "PaymentRecorder()"
+
+
 class MemoryReconciliation:
     def __init__(self):
         self._files = {}
+        self._records = {}
+
+    def save_record(self, event):
+        record = PaymentRecord.of(event)
+        current = self._records.get(record.id)
+        if current is None or current.updated_at <= record.updated_at:
+            self._records[record.id] = record
+
+    def records(self):
+        return list(self._records.values())
 
     def add_file(self, file):
         self._files[file.id] = file
@@ -106,17 +157,31 @@ class MemoryReconciliation:
 
 class ReconciliationService:
     """payments is the PaymentService (it applies late biller answers),
-    list_payments returns every payment, biller_of(service_id) gives the
-    catalog entry that holds the biller code."""
+    biller_of(service_id) gives the catalog entry that holds the biller code."""
 
-    def __init__(self, store, payments, list_payments, biller_of, audit):
+    def __init__(self, store, payments, biller_of, audit):
         self.store, self.payments, self.audit = store, payments, audit
-        self.list_payments, self.biller_of = list_payments, biller_of
+        self.biller_of = biller_of
+
+    def attach(self, bus):
+        """Subscribe the recorder to every payment event. Returns it, for detach()."""
+        recorder = PaymentRecorder(self)
+        for name in PAYMENT_EVENTS:
+            bus.subscribe(name, recorder)
+        return recorder
+
+    def detach(self, bus, recorder):
+        for name in PAYMENT_EVENTS:
+            bus.unsubscribe(name, recorder)
+
+    def record(self, event):
+        """Keep the newest state of the payment; a repeated event changes nothing."""
+        self.store.save_record(event)
 
     def reconcile(self, actor, biller_code, file_date: date, content) -> SettlementFile:
         code = biller_code.strip().upper()
         lines = parse_settlement(content)  # a bad file stops here: no report at all
-        ours = {p.reference: p for p in self.list_payments() if self._biller(p) == code}
+        ours = {p.reference: p for p in self.store.records() if self._biller(p) == code}
         file = SettlementFile(code, file_date, actor)
 
         listed = set()
