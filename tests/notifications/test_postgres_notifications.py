@@ -41,7 +41,7 @@ def test_notifications_are_stored_and_the_retry_survives_a_restart():
         PostgresNotifications(DSN), {"SMS": Provider(down=True), "PUSH": Provider()}, audit
     )
     bus = EventBus()
-    bus.subscribe("payment.completed", notes.on_payment_event)
+    notes.attach(bus)
     payments = PaymentService(
         PostgresPayments(DSN), catalog.payable, FakeBiller(), wallet,
         FixedFee(), AllowAll(), bus, audit,

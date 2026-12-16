@@ -58,7 +58,7 @@ rules = LiveRules(load_rules(), settings)
 wallet.rules, wallet.audit = rules, audit
 fees = FeeService(fee_store)
 
-# Observer pattern: Notifications listens to payment events.
+# Observer pattern: Notifications observes payment events.
 # SMS_PROVIDER_DOWN=1 makes the simulated SMS provider fail (hard case 5 demo).
 notifications = NotificationService(
     notification_store,
@@ -68,9 +68,8 @@ notifications = NotificationService(
     },
     audit,
 )
-events = EventBus()
-events.subscribe("payment.completed", notifications.on_payment_event)
-events.subscribe("payment.failed", notifications.on_payment_event)
+events = EventBus()  # the subject; PaymentService publishes to it
+notifications.attach(events)  # one observer per channel (SMS, PUSH)
 
 
 def create_first_admin():
