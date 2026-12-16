@@ -21,7 +21,7 @@ def test_slow_biller_leaves_payment_unknown_and_money_held(slow):
     assert payment.status is Status.UNKNOWN
     assert slow.wallet.holds == {payment.id: Decimal("352.50")}
     assert slow.wallet.available == Decimal("647.50")
-    assert slow.events.published == []
+    assert slow.events.published == ["payment.unknown"]  # for reconciliation
 
 
 def test_unknown_payment_cannot_be_refunded(slow):

@@ -1,9 +1,19 @@
 """Observer pattern: the event bus (subject) tells every observer, whatever the others do."""
+import json
 from decimal import Decimal
 
 import pytest
 
-from app.events import PAYMENT_COMPLETED, PAYMENT_FAILED, EventBus, Observer
+from app.events import (
+    PAYMENT_COMPLETED,
+    PAYMENT_FAILED,
+    PAYMENT_REJECTED,
+    PAYMENT_UNKNOWN,
+    PAYMENT_UNRESOLVED,
+    EventBus,
+    Observer,
+    PaymentEvent,
+)
 from app.payments.model import Payment
 
 
@@ -98,3 +108,41 @@ def test_a_misspelt_event_name_is_refused():
 def test_an_object_without_update_is_refused():
     with pytest.raises(TypeError):
         EventBus().subscribe(PAYMENT_COMPLETED, object())
+
+
+def test_publish_says_how_many_observers_failed():
+    bus = EventBus()
+    bus.subscribe(PAYMENT_COMPLETED, Broken())
+    bus.subscribe(PAYMENT_COMPLETED, Recorder("a", []))
+    assert bus.publish(PAYMENT_COMPLETED, payment()) == 1
+    assert bus.publish(PAYMENT_FAILED, payment()) == 0
+
+
+# -- the event message sent through the broker ---------------------------------
+
+
+def test_an_event_is_a_snapshot_of_the_payment():
+    paid = payment()
+    paid.failure_reason = "E42"
+    event = PaymentEvent.of(PAYMENT_FAILED, paid)
+    assert (event.name, event.payment_id, event.reference) == (
+        PAYMENT_FAILED, paid.id, paid.reference,
+    )
+    assert (event.amount, event.status, event.failure_reason) == (
+        Decimal("10.00"), paid.status.value, "E42",
+    )
+    assert event.version == 1 and event.event_id
+    assert PaymentEvent.of(PAYMENT_FAILED, paid).event_id != event.event_id
+
+
+def test_an_event_survives_the_trip_through_json():
+    event = PaymentEvent.of(PAYMENT_COMPLETED, payment())
+    text = event.to_json()
+    assert json.loads(text)["amount"] == "10.00"  # money is never a float
+    assert PaymentEvent.from_json(text) == event
+    assert PaymentEvent.from_json(text.encode()) == event  # bytes from RabbitMQ
+
+
+def test_all_payment_events_are_known_to_the_bus():
+    for name in (PAYMENT_REJECTED, PAYMENT_UNKNOWN, PAYMENT_UNRESOLVED):
+        EventBus().subscribe(name, Recorder("a", []))

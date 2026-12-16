@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 
 from app.dev_stubs import Audit
-from app.events import PAYMENT_COMPLETED, PAYMENT_FAILED, EventBus
+from app.events import PAYMENT_COMPLETED, PAYMENT_FAILED, EventBus, PaymentEvent
 from app.notifications.service import (
     ChannelNotifier,
     MemoryNotifications,
@@ -47,13 +47,17 @@ def notes():
     return Notes()
 
 
+def announce(notes, name, payment):
+    notes.bus.publish(name, PaymentEvent.of(name, payment))
+
+
 def bill():
     return Payment(customer_id="sara", amount=Decimal("350.00"), fee=Decimal("2.50"))
 
 
 def test_completed_payment_sends_an_sms_and_a_push(notes):
     payment = bill()
-    notes.bus.publish(PAYMENT_COMPLETED, payment)
+    announce(notes, PAYMENT_COMPLETED, payment)
     for provider in (notes.sms, notes.push):
         [(user, message)] = provider.sent
         assert user == "sara"
@@ -64,14 +68,24 @@ def test_completed_payment_sends_an_sms_and_a_push(notes):
 def test_failed_payment_message_has_the_reason(notes):
     payment = bill()
     payment.failure_reason = "E42 meter closed"
-    notes.bus.publish(PAYMENT_FAILED, payment)
+    announce(notes, PAYMENT_FAILED, payment)
     assert "E42 meter closed" in notes.sms.sent[0][1]
 
 
 def test_unknown_events_send_nothing(notes):
-    ChannelNotifier(notes.service, "SMS").update("payment.something", bill())
+    ChannelNotifier(notes.service, "SMS").update(
+        "payment.something", PaymentEvent.of("payment.something", bill())
+    )
     assert notes.service.for_user("sara") == []
     assert notes.sms.sent == []
+
+
+def test_the_same_event_delivered_twice_sends_each_message_once(notes):
+    event = PaymentEvent.of(PAYMENT_COMPLETED, bill())
+    notes.bus.publish(PAYMENT_COMPLETED, event)
+    notes.bus.publish(PAYMENT_COMPLETED, event)  # a broker may deliver it again
+    assert len(notes.sms.sent) == len(notes.push.sent) == 1
+    assert len(notes.service.for_payment(event.payment_id)) == 2
 
 
 def test_attach_gives_one_observer_per_channel(notes):
@@ -87,14 +101,14 @@ def test_a_channel_that_breaks_does_not_stop_the_other_channels(notes):
             super().add(notification)
 
     notes.service.store = StoreThatLosesSms()
-    notes.bus.publish(PAYMENT_COMPLETED, bill())
+    announce(notes, PAYMENT_COMPLETED, bill())
     assert notes.sms.sent == []
     assert len(notes.push.sent) == 1  # Push is its own observer, so it still goes
 
 
 def test_detach_stops_the_notifications(notes):
     notes.service.detach(notes.bus, notes.notifiers)
-    notes.bus.publish(PAYMENT_COMPLETED, bill())
+    announce(notes, PAYMENT_COMPLETED, bill())
     assert notes.sms.sent == notes.push.sent == []
     assert notes.service.for_user("sara") == []
 
@@ -106,14 +120,14 @@ def test_a_new_channel_is_only_a_new_provider():
     )
     bus = EventBus()
     service.attach(bus)
-    bus.publish(PAYMENT_COMPLETED, bill())
+    bus.publish(PAYMENT_COMPLETED, PaymentEvent.of(PAYMENT_COMPLETED, bill()))
     assert len(email.sent) == 1
 
 
 def test_sms_that_fails_is_retried_and_stops_at_the_first_success(notes):
     notes.sms.down = True
     payment = bill()
-    notes.bus.publish(PAYMENT_COMPLETED, payment)
+    announce(notes, PAYMENT_COMPLETED, payment)
     sms = notes.by_channel()["SMS"]
     assert (sms.status, sms.attempts) == ("PENDING", 1)
 
@@ -125,7 +139,7 @@ def test_sms_that_fails_is_retried_and_stops_at_the_first_success(notes):
 
 def test_retry_waits_until_it_is_due(notes):
     notes.sms.down = True
-    notes.bus.publish(PAYMENT_COMPLETED, bill())
+    announce(notes, PAYMENT_COMPLETED, bill())
     sms = notes.by_channel()["SMS"]
     assert notes.service.run_due(sms.next_attempt_at - timedelta(seconds=1)) == 0
     assert sms.attempts == 1

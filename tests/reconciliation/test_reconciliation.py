@@ -1,10 +1,12 @@
 """FR-26, US-22, US-38 and hard case #7: reconciliation with a settlement file."""
+from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.events import PAYMENT_COMPLETED, PAYMENT_UNKNOWN, EventBus, PaymentEvent
 from app.payments.model import Status
 from app.payments.ports import Service
 from app.reconciliation.service import (
@@ -18,12 +20,18 @@ TODAY = datetime.now(ZoneInfo("Africa/Cairo")).date()
 
 
 class Rec:
+    """Reconciliation hears payment events on a bus; it never reads the
+    payments table."""
+
     def __init__(self, world):
-        self.world, self.service = world, world.service()
+        self.world, self.bus = world, EventBus()
+        world.events = self.bus
+        self.service = world.service()
         self.store = MemoryReconciliation()
         self.recon = ReconciliationService(
-            self.store, self.service, world.payments.all, world.catalog.get, world.audit
+            self.store, self.service, world.catalog.get, world.audit
         )
+        self.recorder = self.recon.attach(self.bus)
 
     def pay(self, **changes):
         return self.service.pay(request(**changes))
@@ -208,3 +216,35 @@ def test_every_run_is_audited(rec):
     rec.run()
     action = [r for r in rec.world.audit.records if r[1] == "RECONCILIATION_RUN"]
     assert len(action) == 1 and action[0][0] == "support-1"
+
+
+# -- its own copy of the payments, filled from events (ADR 3) ------------------
+
+
+def test_each_payment_event_updates_reconciliations_own_copy(rec):
+    payment = rec.pay()
+    [record] = rec.store.records()
+    assert (record.id, record.reference, record.status) == (
+        payment.id, payment.reference, Status.COMPLETED,
+    )
+
+
+def test_a_payment_reconciliation_never_heard_about_is_missing_in_paylink(rec):
+    rec.recon.detach(rec.bus, rec.recorder)
+    payment = rec.pay()  # completed, but the event never reached reconciliation
+    assert results(rec.run((payment.reference, "350.00"))) == {
+        payment.reference: "MISSING_IN_PAYLINK"
+    }
+
+
+def test_an_older_event_does_not_overwrite_a_newer_one(rec):
+    payment = rec.pay()
+    completed = PaymentEvent.of(PAYMENT_COMPLETED, payment)
+    late = replace(
+        PaymentEvent.of(PAYMENT_UNKNOWN, payment),
+        status="UNKNOWN", occurred_at=completed.occurred_at - timedelta(seconds=5),
+    )
+    rec.recorder.update(PAYMENT_UNKNOWN, late)  # delivered late by the broker
+    rec.recorder.update(PAYMENT_COMPLETED, completed)  # and the same one again
+    [record] = rec.store.records()
+    assert record.status is Status.COMPLETED

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="needs a PostgreSQL database")
 from app.accounts.postgres import PostgresAccounts, PostgresAudit  # noqa: E402
 from app.catalog.postgres_service import PostgresCatalogService  # noqa: E402
 from app.dev_stubs import AllowAll, FakeBiller, FixedFee  # noqa: E402
-from app.events import EventBus  # noqa: E402
+from app.events import PAYMENT_COMPLETED, EventBus, PaymentEvent  # noqa: E402
 from app.notifications.postgres import PostgresNotifications  # noqa: E402
 from app.notifications.service import NotificationService  # noqa: E402
 from app.payments.postgres_repository import PostgresPayments  # noqa: E402
@@ -49,6 +49,9 @@ def test_notifications_are_stored_and_the_retry_survives_a_restart():
 
     payment = payments.pay(PayRequest(user.id, service.id, Decimal("350.00"), f"k-{user.id}"))
     assert payment.status.value == "COMPLETED"
+    # The broker may deliver the event again: no second notification is stored.
+    bus.publish(PAYMENT_COMPLETED, PaymentEvent.of(PAYMENT_COMPLETED, payment))
+    assert len(notes.for_payment(payment.id)) == 2
 
     restarted = NotificationService(
         PostgresNotifications(DSN), {"SMS": Provider(), "PUSH": Provider()}, audit
@@ -59,3 +62,4 @@ def test_notifications_are_stored_and_the_retry_survives_a_restart():
     assert restarted.for_user(user.id)[0].status == "SENT" or all(
         n.status == "SENT" for n in restarted.for_user(user.id)
     )
+
