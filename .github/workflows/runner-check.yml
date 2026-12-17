@@ -1,0 +1,27 @@
+﻿name: Self Hosted Runner Check
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/runner-check.yml"
+
+jobs:
+  runner-check:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check Bash
+        shell: bash
+        run: |
+          echo "Bash is working!"
+          bash --version
+
+      - name: Check Docker
+        shell: bash
+        run: |
+          docker --version
+          docker compose version
+          docker info --format '{{.ServerVersion}}'
