@@ -245,7 +245,14 @@ class PaymentService:
             paid = None
         payment.retry_count += 1
         if paid is not None:
-            self.resolve(payment.id, paid=paid, reason="answer to re-query")
+            # resolve() reads a fresh copy, so pass on the reference the
+            # biller gave in its answer, or it is lost.
+            self.resolve(
+                payment.id,
+                paid=paid,
+                reason="answer to re-query",
+                biller_reference=payment.biller_reference,
+            )
             return
         done = payment.retry_count
         if done < len(self.retry_delays):

@@ -1,4 +1,5 @@
 """Re-query of the mock billers (FR-13, US-21), through the real adapter."""
+import copy
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -14,6 +15,7 @@ from app.integrations.electroco import ElectroCoIntegration
 from app.integrations.topupnet import TopUpNetIntegration
 from app.payments.model import Status
 from app.payments.ports import BillerRefused, Service
+from app.payments.repository import InMemoryPayments
 from tests.payments.conftest import World, request
 
 ELECTROCO = Service("electricity", "ELECTROCO", Decimal("5"), Decimal("10000"))
@@ -30,6 +32,13 @@ class Sent:
     fields: dict = field(default_factory=lambda: {"customer_number": "12345"})
     reference: str = field(default_factory=lambda: f"PL-{uuid4().hex[:16].upper()}")
     biller_reference: str | None = None
+
+
+class CopyingPayments(InMemoryPayments):
+    """Like PostgreSQL: every read returns a fresh copy, so only what is saved stays."""
+
+    def get(self, payment_id):
+        return copy.deepcopy(super().get(payment_id))
 
 
 @pytest.fixture
@@ -90,6 +99,7 @@ def test_slow_biller_payment_becomes_unknown_then_completed_by_requery(monkeypat
     monkeypatch.setenv("ELECTROCO_DELAY_SECONDS", "0.3")
     world = World()
     world.biller, world.timeout_seconds = BillerGatewayAdapter(), 0.1
+    world.payments = CopyingPayments()
     service = world.service()
 
     payment = service.pay(request())
@@ -103,6 +113,9 @@ def test_slow_biller_payment_becomes_unknown_then_completed_by_requery(monkeypat
     done = service.get(payment.id)
     assert done.status is Status.COMPLETED
     assert world.wallet.holds == {}
+    # The re-query also learns the biller's reference, needed to match the
+    # payment with ElectroCo's records.
+    assert done.biller_reference.startswith("ECO-V2-")
 
 
 def test_bill_inquiry_refusal_is_a_400_not_a_server_error():
