@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from functools import partial
 
 from app.events import (
     PAYMENT_COMPLETED,
@@ -17,6 +18,7 @@ from app.events import (
 from app.payments.model import InvalidTransition, Payment, Status
 from app.payments.ports import BillerRefused, InsufficientFunds
 from app.payments.repository import DuplicateKey
+from app.payments.retries import QueryBiller, RetryInvoker
 
 log = logging.getLogger(__name__)
 
@@ -75,7 +77,7 @@ class PaymentService:
         self.wallet, self.fees, self.fraud = wallet, fees, fraud
         self.events, self.audit = events, audit
         self.key_life = timedelta(hours=key_hours)
-        self.retry_delays = [timedelta(minutes=m) for m in retry_minutes]
+        self.retries = RetryInvoker(timedelta(minutes=m) for m in retry_minutes)
 
     # -- queries ---------------------------------------------------------
 
@@ -175,7 +177,7 @@ class PaymentService:
         with self.payments.lock(payment.id):
             if payment.status is not Status.SENT_TO_BILLER:
                 return  # a callback answered first
-            payment.next_retry_at = datetime.now(timezone.utc) + self.retry_delays[0]
+            payment.next_retry_at = self.retries.first_at(datetime.now(timezone.utc))
             self._step(payment, payment.time_out, reason, announce=PAYMENT_UNKNOWN)
 
     def recover_stranded(self) -> int:
@@ -237,29 +239,21 @@ class PaymentService:
         return handled
 
     def _requery(self, payment):
-        try:
-            service = self._service(payment.service_id, include_disabled=True)
-            paid = self.gateway.query(service, payment)
-        except Exception:
-            log.warning("re-query failed for %s", payment.reference, exc_info=True)
-            paid = None
-        payment.retry_count += 1
-        if paid is not None:
+        """One retry, as a command run by the invoker (Command pattern)."""
+        find = partial(self._service, include_disabled=True)
+        attempt = self.retries.run(QueryBiller(self.gateway, find, payment))
+        if attempt.answer is not None:
             # resolve() reads a fresh copy, so pass on the reference the
             # biller gave in its answer, or it is lost.
             self.resolve(
                 payment.id,
-                paid=paid,
+                paid=attempt.answer,
                 reason="answer to re-query",
                 biller_reference=payment.biller_reference,
             )
             return
-        done = payment.retry_count
-        if done < len(self.retry_delays):
-            gap = self.retry_delays[done] - self.retry_delays[done - 1]
-            payment.next_retry_at += gap
-        else:
-            payment.next_retry_at = None
+        payment.next_retry_at = attempt.next_at
+        if attempt.used_up:
             payment.awaiting_reconciliation = True
             event = PaymentEvent.of(PAYMENT_UNRESOLVED, payment)
             self.payments.save(payment, [event])
