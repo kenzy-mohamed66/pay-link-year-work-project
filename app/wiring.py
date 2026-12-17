@@ -1,3 +1,4 @@
+
 """The one place where modules are connected."""
 import os
 
@@ -55,7 +56,7 @@ else:
 
 
 def payments_of(customer_id):
-    return [p for p in payment_repository.all() if p.customer_id == customer_id]
+    return payment_repository.for_customer(customer_id)
 
 
 rules = LiveRules(load_rules(), settings)

@@ -76,6 +76,26 @@ jobs:
         if: failure()
         run: docker compose logs
 
+  readme-two-commands:
+    # Does what README.md tells a stranger: a fresh copy, then plain docker compose up,
+    # with no settings. So the tables and the demo admin must come from compose alone.
+    needs: build-lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose up --build, as in the README
+        run: docker compose up --build -d
+      - name: Wait until the app answers
+        run: curl -fs --retry 60 --retry-delay 3 --retry-all-errors http://localhost:8000/health
+      - name: Pay one bill, logged in as the README's demo admin
+        env:
+          ADMIN_PHONE: "01000000000"
+          ADMIN_PASSWORD: paylink-admin-1
+        run: python3 scripts/smoke.py
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs
+
   deploy:
     # Runs on a machine that has Docker and a self-hosted runner. Turn it on by
     # adding the repository variable DEPLOY_ENABLED = true.

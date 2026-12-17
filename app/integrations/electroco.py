@@ -1,9 +1,19 @@
 
 from decimal import Decimal
+import hashlib
+import hmac
+import json
+
 from .base import BaseBillerIntegration
 
 
 class ElectroCoIntegration(BaseBillerIntegration):
+
+    API_VERSION = "v2"
+
+    # Mock secret for the project demonstration only.
+    # In production, this must come from secure configuration.
+    SIGNING_SECRET = "paylink-electroco-mock-secret"
 
     def __init__(self):
         self.biller_name = "ElectroCo"
@@ -29,17 +39,36 @@ class ElectroCoIntegration(BaseBillerIntegration):
                 "message": "Customer number is required"
             }
 
-        # Prepare JSON request
+        # Convert EGP to piasters without floating-point errors
+        amount_piasters = int(amount * 100)
+
+        # Prepare ElectroCo v2 request fields
         payload = {
-            "service_code": service_code,
-            "amount": str(amount),
-            "customer_number": customer_data["customer_number"]
+            "serviceCode": service_code,
+            "amountPiasters": amount_piasters,
+            "customerNumber": customer_data["customer_number"]
         }
 
-        # Mock response (no real API credentials available yet)
+        # Create a deterministic message to sign
+        canonical_payload = json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":")
+        )
+
+        # Sign the request using HMAC-SHA256
+        signature = hmac.new(
+            self.SIGNING_SECRET.encode("utf-8"),
+            canonical_payload.encode("utf-8"),
+            hashlib.sha256
+        ).hexdigest()
+
+        payload["signature"] = signature
+
+        # Mock ElectroCo v2 response
         response = {
             "success": True,
-            "biller_reference": "ECO-123456",
+            "biller_reference": "ECO-V2-123456",
             "message": "Payment request accepted"
         }
 
@@ -48,5 +77,6 @@ class ElectroCoIntegration(BaseBillerIntegration):
             "biller": self.biller_name,
             "biller_reference": response["biller_reference"],
             "message": response["message"],
+            "api_version": self.API_VERSION,
             "request_payload": payload
         }

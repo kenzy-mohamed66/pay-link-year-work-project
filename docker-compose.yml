@@ -6,8 +6,8 @@ x-paylink: &paylink
     DATABASE_URL: postgresql://paylink:paylink_dev@db:5432/paylink
     RABBITMQ_URL: amqp://paylink:paylink_dev@rabbitmq:5672/%2F
   depends_on:
-    db:
-      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
     rabbitmq:
       condition: service_healthy
 
@@ -27,6 +27,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Creates or updates the tables with scripts/migrate.sh, then stops.
+  # The app and the workers start only after it finished without errors.
+  migrate:
+    image: postgres:16  # only for its psql client
+    working_dir: /work
+    entrypoint: ["bash", "scripts/migrate.sh"]
+    environment:
+      PGPASSWORD: paylink_dev
+      PSQL: psql -h db -U paylink -d paylink -v ON_ERROR_STOP=1 -q
+    volumes:
+      - ./scripts:/work/scripts:ro
+      - ./migrations:/work/migrations:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
   # Message broker for payment events. Web UI: http://localhost:15672
   # (user paylink, password paylink_dev).
@@ -53,8 +69,10 @@ services:
     environment:
       <<: *paylink-env
       AUTH_SECRET: ${AUTH_SECRET:-}
-      ADMIN_PHONE: ${ADMIN_PHONE:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      # Demo admin, used only when these are not set. CI and the real deployment
+      # set their own values; change them before any real use.
+      ADMIN_PHONE: ${ADMIN_PHONE:-01000000000}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-paylink-admin-1}
 
   # Sends SMS and push messages. SMS_PROVIDER_DOWN=1 shows hard case 5.
   notifications-worker:
