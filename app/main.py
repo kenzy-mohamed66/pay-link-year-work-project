@@ -14,6 +14,7 @@ from app.catalog.service import CatalogError, NotFound
 from app.fees.api import router as fees_router
 from app.notifications.api import router as notifications_router
 from app.payments.api import router as payments_router
+from app.payments.ports import BillerRefused
 from app.payments.service import (
     IdempotencyConflict,
     PaymentNotFound,
@@ -83,6 +84,7 @@ ERRORS = {
     DuplicateRefund: 409,
     RefundConflict: 409,
     TimeoutError: 503,  # bill inquiry only; payments become UNKNOWN
+    BillerRefused: 400,  # bill inquiry only; a refused payment becomes FAILED
 }
 
 

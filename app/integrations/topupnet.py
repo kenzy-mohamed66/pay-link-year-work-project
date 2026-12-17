@@ -4,7 +4,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
-from .base import BaseBillerIntegration
+from .base import FAILED, PAID, PENDING, BaseBillerIntegration
 
 class TopUpNetIntegration(BaseBillerIntegration):
 
@@ -15,7 +15,8 @@ class TopUpNetIntegration(BaseBillerIntegration):
         self,
         service_code: str,
         amount: Decimal,
-        customer_data: dict
+        customer_data: dict,
+        payment_reference: str | None = None
     ) -> dict:
 
         if amount <= Decimal("0"):
@@ -44,6 +45,8 @@ class TopUpNetIntegration(BaseBillerIntegration):
             "message": "Payment request accepted"
         }
 
+        self._remember(payment_reference, PENDING, response["biller_reference"])
+
         return {
             "success": response["success"],
             "status": response["status"],
@@ -66,6 +69,7 @@ class TopUpNetIntegration(BaseBillerIntegration):
         callback_status = callback_data.get("status")
 
         if callback_status == "SUCCESS":
+            self._update_by_biller_reference(biller_reference, PAID)
             return {
                 "success": True,
                 "status": "COMPLETED",
@@ -73,6 +77,7 @@ class TopUpNetIntegration(BaseBillerIntegration):
             }
 
         if callback_status == "FAILED":
+            self._update_by_biller_reference(biller_reference, FAILED)
             return {
                 "success": True,
                 "status": "FAILED",
