@@ -160,7 +160,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 |---|---|
 | Member 1 | Sondos Osama |
 | Member 2 | Kenzy Mohamed |
-| Member 3 | MAriam Waleed |
+| Member 3 | Mariam Waleed |
 | Member 4 | Mariam Mohamed |
 
 ## Contribution rules
