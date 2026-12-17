@@ -3,8 +3,9 @@ from decimal import Decimal
 import hashlib
 import hmac
 import json
+from uuid import uuid4
 
-from .base import BaseBillerIntegration
+from .base import PAID, BaseBillerIntegration
 
 
 class ElectroCoIntegration(BaseBillerIntegration):
@@ -22,7 +23,8 @@ class ElectroCoIntegration(BaseBillerIntegration):
         self,
         service_code: str,
         amount: Decimal,
-        customer_data: dict
+        customer_data: dict,
+        payment_reference: str | None = None
     ) -> dict:
 
         # Validate payment amount
@@ -68,9 +70,11 @@ class ElectroCoIntegration(BaseBillerIntegration):
         # Mock ElectroCo v2 response
         response = {
             "success": True,
-            "biller_reference": "ECO-V2-123456",
+            "biller_reference": f"ECO-V2-{uuid4().hex[:12].upper()}",
             "message": "Payment request accepted"
         }
+
+        self._remember(payment_reference, PAID, response["biller_reference"])
 
         return {
             "success": response["success"],

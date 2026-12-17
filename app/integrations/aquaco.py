@@ -1,8 +1,9 @@
 
 from decimal import Decimal
+from uuid import uuid4
 import xml.etree.ElementTree as ET
 
-from .base import BaseBillerIntegration
+from .base import PAID, BaseBillerIntegration
 
 class AquaCoIntegration(BaseBillerIntegration):
 
@@ -13,7 +14,8 @@ class AquaCoIntegration(BaseBillerIntegration):
         self,
         service_code: str,
         amount: Decimal,
-        customer_data: dict
+        customer_data: dict,
+        payment_reference: str | None = None
     ) -> dict:
 
         # Validate payment amount
@@ -56,9 +58,11 @@ class AquaCoIntegration(BaseBillerIntegration):
         # Mock response (no real AquaCo API yet)
         response = {
             "success": True,
-            "biller_reference": "AQUA-123456",
+            "biller_reference": f"AQUA-{uuid4().hex[:12].upper()}",
             "message": "Payment request accepted"
         }
+
+        self._remember(payment_reference, PAID, response["biller_reference"])
 
         return {
             "success": response["success"],

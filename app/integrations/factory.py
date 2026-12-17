@@ -2,6 +2,7 @@
 from .electroco import ElectroCoIntegration
 from .aquaco import AquaCoIntegration
 from .topupnet import TopUpNetIntegration
+from .netco import NetCoIntegration
 
 
 class BillerIntegrationFactory:
@@ -12,7 +13,8 @@ class BillerIntegrationFactory:
         integrations = {
             "electroco": ElectroCoIntegration,
             "aquaco": AquaCoIntegration,
-            "topupnet": TopUpNetIntegration
+            "topupnet": TopUpNetIntegration,
+            "netco": NetCoIntegration
         }
 
         biller_key = biller_name.strip().lower()
