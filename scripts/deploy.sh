@@ -11,8 +11,12 @@ fi
 
 docker compose build app  # one image for the app and both workers
 docker compose up -d --wait db rabbitmq
-bash scripts/migrate.sh
-docker compose up -d --no-build app notifications-worker reconciliation-worker
+# The migrate service runs first: the app and the workers wait until it has finished.
+if ! docker compose up -d --no-build app notifications-worker reconciliation-worker; then
+    echo "could not start the stack; migration log:"
+    docker compose logs --tail 50 migrate
+    exit 1
+fi
 
 if curl -fs --retry 20 --retry-delay 3 --retry-all-errors "$HEALTH_URL" >/dev/null; then
     echo "deployed: the health check passed"

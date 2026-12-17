@@ -5,9 +5,10 @@
 
 1. The running image `paylink-app:current` is kept as `paylink-app:previous`.
 2. The new image is built and becomes `paylink-app:current`.
-3. The database and RabbitMQ start and `scripts/migrate.sh` applies the new SQL
-   files in `migrations/` (each file once; applied files are recorded in
-   `schema_migrations`).
+3. The database and RabbitMQ start, then the one-shot `migrate` service runs
+   `scripts/migrate.sh`, which applies the new SQL files in `migrations/` (each file
+   once; applied files are recorded in `schema_migrations`). The app and the workers
+   wait for it, so a plain `docker compose up` also creates the tables.
 4. The app and the two workers (`notifications-worker`, `reconciliation-worker`,
    same image) start, and `/health` is checked for up to about a minute.
 5. If the check fails, `scripts/rollback.sh` runs automatically and the step still
