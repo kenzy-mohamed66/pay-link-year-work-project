@@ -5,6 +5,12 @@ per second for 1 minute against the mock billers) is planned for the final week,
 the measured numbers will replace the estimates here.
 
 ## Performance (target: 100 payments per second for 1 minute)
+**Measured (17 December 2026, in-memory stack):** the target was met: 6,000 of 6,000
+payments accepted at 100 per second, p50 28 ms, p95 2.8 s, p99 5.4 s. Latency rose in
+the second half of the minute because the in-memory wallet and outbox scan all their
+data on every payment. The PostgreSQL stack still has to be measured. Details:
+[`load-test/README.md`](load-test/README.md).
+
 Calls between modules are in process, so most of the time is spent waiting for the
 biller and the database. Waiting requests add up: by Little's law, 100 requests per
 second that each take 3 s (AquaCo takes 2 to 4 s) means about 300 in flight.
