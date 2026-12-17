@@ -96,13 +96,13 @@ jobs:
         if: failure()
         run: docker compose logs
 
+  
   deploy:
-    # Runs on a machine that has Docker and a self-hosted runner. Turn it on by
-    # adding the repository variable DEPLOY_ENABLED = true.
     needs: [build-lint-test, images-and-stack]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
     runs-on: self-hosted
     env:
+      COMPOSE_PROJECT_NAME: pay-link-year-work-project
       AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
       ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
