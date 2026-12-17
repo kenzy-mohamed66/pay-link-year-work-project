@@ -73,6 +73,8 @@ services:
       # set their own values; change them before any real use.
       ADMIN_PHONE: ${ADMIN_PHONE:-01000000000}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-paylink-admin-1}
+      # ELECTROCO_DELAY_SECONDS=12 makes the mock ElectroCo slow (hard case 2 demo).
+      ELECTROCO_DELAY_SECONDS: ${ELECTROCO_DELAY_SECONDS:-}
 
   # Sends SMS and push messages. SMS_PROVIDER_DOWN=1 shows hard case 5.
   notifications-worker:

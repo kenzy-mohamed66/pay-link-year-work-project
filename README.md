@@ -9,7 +9,7 @@ You only need [Docker](https://docs.docker.com/get-docker/) (Docker Desktop on W
 and macOS).
 
 ```
-git clone https://github.com/kenzy-mohamed66/pay-link-year-work-project.git && cd pay-link-year-work-project
+git clone https://github.com/mariamwaleeed/pay-link-year-work-project.git && cd pay-link-year-work-project
 docker compose up --build
 ```
 
@@ -120,18 +120,25 @@ TEST_RABBITMQ_URL=amqp://paylink:paylink_dev@localhost:5672/%2F
   ([ADR 2](docs/adr/002-module-communication.md)).
 - **Data:** each module owns its own tables
   ([ADR 3](docs/adr/003-data-ownership.md)).
-- **Billers:** ElectroCo, AquaCo and TopUpNet are mock integrations behind one adapter.
-  Slow billers time out, and an unknown result is retried and recovered after a
-  restart. TopUpNet payments stay `PENDING` until its callback arrives. Real billers
-  would need their real APIs and callback authentication.
+- **Billers:** ElectroCo (REST, API v2), AquaCo (SOAP) and TopUpNet (asynchronous)
+  are mock integrations behind one adapter, plus NetCo, a batch biller with no live
+  bill inquiry that takes payments in a daily CSV file. A biller that does not answer
+  within 10 seconds leaves the payment `UNKNOWN` with the money held; it is re-queried
+  after 1, 5 and 15 minutes, then waits for reconciliation. TopUpNet payments stay
+  `SENT_TO_BILLER` until its callback arrives. Real billers would need their real
+  APIs and callback authentication.
+- **Demo a slow biller:** start with `ELECTROCO_DELAY_SECONDS=12 docker compose up`.
+  An ElectroCo payment then times out and becomes `UNKNOWN`, and the re-query about
+  a minute later completes it.
 
 ### Design patterns
 
 | Pattern | Where | Note |
 |---|---|---|
-| Adapter, Factory | Biller integrations (`app/integrations/`) | |
+| Adapter, Factory | Biller integrations (`app/integrations/`) | [adapter_pattern.md](docs/adapter_pattern.md) |
+| Command | Biller retries (`app/payments/retries.py`) | [command.md](docs/patterns/command.md) |
 | State | Payment lifecycle (`app/payments/`) | [state.md](docs/patterns/state.md) |
-| Strategy | Fee and commission rules (`app/fees/`) | [strategy.md](docs/patterns/strategy.md) |
+| Strategy | Fee rules: fixed, percentage, tiered (`app/fees/`) | [strategy.md](docs/patterns/strategy.md) |
 | Chain of Responsibility | Fraud checks (`app/fraud/`) | [chain-of-responsibility.md](docs/patterns/chain-of-responsibility.md) |
 | Observer | Notifications and reconciliation (`app/events.py`) | [observer.md](docs/patterns/observer.md) |
 
@@ -141,6 +148,9 @@ TEST_RABBITMQ_URL=amqp://paylink:paylink_dev@localhost:5672/%2F
 - [Design diagrams](docs/design/) (use case, class, sequence, ER, state)
 - [Architecture decisions](docs/adr/)
 - [Quality analysis](docs/quality-analysis.md)
+- [Load test](docs/load-test/README.md) (100 payments per second for 1 minute)
+- [Biller change report](docs/biller-change-report.md) (files changed by ElectroCo v2
+  and by adding NetCo)
 - [Deployment and rollback](docs/deployment.md) and the
   [deployment comparison](docs/deployment-comparison.md)
 - [Prompt log](docs/prompt-log.md)
