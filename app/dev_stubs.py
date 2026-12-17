@@ -68,13 +68,15 @@ class AllowAll:
 
 class Events:
     def __init__(self):
-        self.published = []
+        self.published = []  # event names
+        self.sent = []  # the PaymentEvent messages
         self.broken = False
 
-    def publish(self, name, payment):
+    def publish(self, name, event):
         if self.broken:
             raise RuntimeError("event bus down")
         self.published.append(name)
+        self.sent.append(event)
 
 
 class Audit:

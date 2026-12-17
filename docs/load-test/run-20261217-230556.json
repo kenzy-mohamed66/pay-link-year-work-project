@@ -1,0 +1,90 @@
+{
+  "label": "single uvicorn process, in-memory store (no DATABASE_URL), in-process events, same laptop as the client",
+  "date": "2026-12-17T21:05:56+00:00",
+  "base_url": "http://localhost:8000",
+  "client": "Python 3.13.0, httpx 0.27.2, Windows 11",
+  "target": {
+    "rate_per_second": 100,
+    "duration_seconds": 60,
+    "payments": 6000
+  },
+  "sent": 6000,
+  "accepted": 6000,
+  "error_rate_percent": 0.0,
+  "send_rate_per_second": 100.01,
+  "sending_seconds": 59.99,
+  "total_seconds_including_last_answers": 64.8,
+  "accepted_per_second_in_window": {
+    "mean": 94.9,
+    "min": 68,
+    "max": 111
+  },
+  "http_codes": {
+    "201": 6000
+  },
+  "payment_statuses": {
+    "COMPLETED": 4000,
+    "SENT_TO_BILLER": 2000
+  },
+  "failure_reasons": {},
+  "latency_ms": {
+    "min": 2.4,
+    "mean": 711.0,
+    "p50": 28.4,
+    "p90": 2100.3,
+    "p95": 2789.6,
+    "p99": 5409.4,
+    "max": 6498.6
+  },
+  "by_biller": {
+    "AquaCo": {
+      "sent": 2000,
+      "accepted": 2000,
+      "statuses": {
+        "COMPLETED": 2000
+      },
+      "latency_ms": {
+        "min": 3.1,
+        "mean": 699.2,
+        "p50": 29.8,
+        "p90": 2093.5,
+        "p95": 2729.9,
+        "p99": 5238.7,
+        "max": 6375.9
+      }
+    },
+    "ElectroCo": {
+      "sent": 2000,
+      "accepted": 2000,
+      "statuses": {
+        "COMPLETED": 2000
+      },
+      "latency_ms": {
+        "min": 3.3,
+        "mean": 717.3,
+        "p50": 28.8,
+        "p90": 2109.7,
+        "p95": 2789.6,
+        "p99": 5446.2,
+        "max": 6498.6
+      }
+    },
+    "TopUpNet": {
+      "sent": 2000,
+      "accepted": 2000,
+      "statuses": {
+        "SENT_TO_BILLER": 2000
+      },
+      "latency_ms": {
+        "min": 2.4,
+        "mean": 716.4,
+        "p50": 25.8,
+        "p90": 2096.7,
+        "p95": 2810.7,
+        "p99": 5510.6,
+        "max": 6460.9
+      }
+    }
+  },
+  "passed": true
+}

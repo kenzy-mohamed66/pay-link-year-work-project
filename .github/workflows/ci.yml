@@ -8,6 +8,26 @@ on:
 jobs:
   build-lint-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: paylink
+          POSTGRES_PASSWORD: paylink_dev
+          POSTGRES_DB: paylink
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U paylink"
+          --health-interval 5s --health-retries 10
+      rabbitmq:
+        image: rabbitmq:3.13
+        env:
+          RABBITMQ_DEFAULT_USER: paylink
+          RABBITMQ_DEFAULT_PASS: paylink_dev
+        ports: ['5672:5672']
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 5s --health-timeout 10s --health-retries 20
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -26,5 +46,68 @@ jobs:
       - name: Lint
         run: ruff check app tests
 
+      - name: Create tables
+        run: |
+          for f in migrations/*.sql; do psql postgresql://paylink:paylink_dev@localhost:5432/paylink -v ON_ERROR_STOP=1 -f $f; done
+
       - name: Run tests with coverage
-        run: pytest --cov=app --cov-report=term-missing --cov-report=xml
+        env:
+          TEST_DATABASE_URL: postgresql://paylink:paylink_dev@localhost:5432/paylink
+          TEST_RABBITMQ_URL: amqp://paylink:paylink_dev@localhost:5672/%2F
+        run: pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=70 --cov-fail-under=70
+
+  images-and-stack:
+    needs: build-lint-test
+    runs-on: ubuntu-latest
+    env:
+      ADMIN_PHONE: "01000000000"
+      ADMIN_PASSWORD: ci-only-password-1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy the stack (build, migrate, health check)
+        run: bash scripts/deploy.sh
+      - name: Pay one bill through the running stack
+        run: python3 scripts/smoke.py
+      - name: Roll back to the previous version
+        run: |
+          docker tag paylink-app:current paylink-app:previous
+          bash scripts/rollback.sh
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs
+
+  readme-two-commands:
+    # Does what README.md tells a stranger: a fresh copy, then plain docker compose up,
+    # with no settings. So the tables and the demo admin must come from compose alone.
+    needs: build-lint-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose up --build, as in the README
+        run: docker compose up --build -d
+      - name: Wait until the app answers
+        run: curl -fs --retry 60 --retry-delay 3 --retry-all-errors http://localhost:8000/health
+      - name: Pay one bill, logged in as the README's demo admin
+        env:
+          ADMIN_PHONE: "01000000000"
+          ADMIN_PASSWORD: paylink-admin-1
+        run: python3 scripts/smoke.py
+      - name: Show logs if something failed
+        if: failure()
+        run: docker compose logs
+
+  deploy:
+    # Runs on a machine that has Docker and a self-hosted runner. Turn it on by
+    # adding the repository variable DEPLOY_ENABLED = true.
+    needs: [build-lint-test, images-and-stack]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: self-hosted
+    env:
+      AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+      ADMIN_PHONE: ${{ secrets.ADMIN_PHONE }}
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy, with an automatic rollback if the health check fails
+        shell: bash
+        run: bash scripts/deploy.sh

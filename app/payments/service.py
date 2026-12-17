@@ -5,10 +5,20 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from functools import partial
 
+from app.events import (
+    PAYMENT_COMPLETED,
+    PAYMENT_FAILED,
+    PAYMENT_REJECTED,
+    PAYMENT_UNKNOWN,
+    PAYMENT_UNRESOLVED,
+    PaymentEvent,
+)
 from app.payments.model import InvalidTransition, Payment, Status
 from app.payments.ports import BillerRefused, InsufficientFunds
 from app.payments.repository import DuplicateKey
+from app.payments.retries import QueryBiller, RetryInvoker
 
 log = logging.getLogger(__name__)
 
@@ -55,6 +65,10 @@ class Quote:
 
 
 class PaymentService:
+    """events is the publisher (the in-process EventBus or RabbitMQ). Events are
+    never published directly: each one is saved with the payment (the outbox)
+    and sent by publish_pending(), so a publisher outage loses nothing."""
+
     def __init__(
         self, payments, catalog, gateway, wallet, fees, fraud, events, audit,
         key_hours=24, retry_minutes=(1, 5, 15),
@@ -63,7 +77,7 @@ class PaymentService:
         self.wallet, self.fees, self.fraud = wallet, fees, fraud
         self.events, self.audit = events, audit
         self.key_life = timedelta(hours=key_hours)
-        self.retry_delays = [timedelta(minutes=m) for m in retry_minutes]
+        self.retries = RetryInvoker(timedelta(minutes=m) for m in retry_minutes)
 
     # -- queries ---------------------------------------------------------
 
@@ -106,7 +120,9 @@ class PaymentService:
 
         if self._hold(service, payment):
             self._send(service, payment)
-        return payment
+        self.publish_pending()
+        # The biller's answer was applied to a fresh copy, so read it again.
+        return self.get(payment.id)
 
     def _hold(self, service, payment) -> bool:
         if not service.min_amount <= payment.amount <= service.max_amount:
@@ -122,30 +138,47 @@ class PaymentService:
                 reason = "insufficient funds"
         if reason:
             payment.failure_reason = reason
-            self._step(payment, payment.reject, reason)
+            self._step(payment, payment.reject, reason, announce=PAYMENT_REJECTED)
             return False
         self._step(payment, payment.hold_funds)
         return True
 
+    
     def _send(self, service, payment):
         self._step(payment, payment.send)
+
         try:
             biller_reference = self.gateway.pay(service, payment)
+
         except BillerRefused as refusal:
-            self.resolve(payment.id, paid=False, reason=str(refusal))
+            self.resolve(
+                payment.id,
+                paid=False,
+                reason=str(refusal)
+            )
+
         except Exception as error:
             # No clear answer: the biller may have taken the money.
             self._mark_unknown(payment, type(error).__name__)
+
         else:
             if biller_reference is not None:
-                self.resolve(payment.id, paid=True, biller_reference=biller_reference)
-
+                self.resolve(
+                    payment.id,
+                    paid=True,
+                    biller_reference=biller_reference
+                )
+            else:
+                # TopUpNet returned PENDING.
+                # Save its biller reference while waiting for callback.
+                self.payments.save(payment)
+                
     def _mark_unknown(self, payment, reason):
         with self.payments.lock(payment.id):
             if payment.status is not Status.SENT_TO_BILLER:
                 return  # a callback answered first
-            payment.next_retry_at = datetime.now(timezone.utc) + self.retry_delays[0]
-            self._step(payment, payment.time_out, reason)
+            payment.next_retry_at = self.retries.first_at(datetime.now(timezone.utc))
+            self._step(payment, payment.time_out, reason, announce=PAYMENT_UNKNOWN)
 
     def recover_stranded(self) -> int:
         """After a restart, a payment still SENT_TO_BILLER has no answer.
@@ -154,11 +187,12 @@ class PaymentService:
         normal retry rules. It is never refunded here.
         """
         recovered = 0
-        for stranded in self.payments.in_status(Status.SENT_TO_BILLER):
+        for stranded in self.payments.sent_without_answer():
             payment = self.get(stranded.id)
             self._mark_unknown(payment, "recovered after restart")
             if payment.status is Status.UNKNOWN:
                 recovered += 1
+        self.publish_pending()
         return recovered
 
     # -- later answers ----------------------------------------------------
@@ -185,8 +219,9 @@ class PaymentService:
                 self._step(payment, payment.refund, "hold released")
             payment.next_retry_at = None
             payment.awaiting_reconciliation = False
-            self.payments.save(payment)
-        self._publish("payment.completed" if paid else "payment.failed", payment)
+            name = PAYMENT_COMPLETED if paid else PAYMENT_FAILED
+            self.payments.save(payment, [PaymentEvent.of(name, payment)])
+        self.publish_pending()
         return payment
 
     def run_due_retries(self, now=None) -> int:
@@ -200,26 +235,29 @@ class PaymentService:
                     continue
                 self._requery(payment)
                 handled += 1
+        self.publish_pending()  # also sends events left by a publisher outage
         return handled
 
     def _requery(self, payment):
-        try:
-            service = self._service(payment.service_id, include_disabled=True)
-            paid = self.gateway.query(service, payment)
-        except Exception:
-            log.warning("re-query failed for %s", payment.reference, exc_info=True)
-            paid = None
-        payment.retry_count += 1
-        if paid is not None:
-            self.resolve(payment.id, paid=paid, reason="answer to re-query")
+        """One retry, as a command run by the invoker (Command pattern)."""
+        find = partial(self._service, include_disabled=True)
+        attempt = self.retries.run(QueryBiller(self.gateway, find, payment))
+        if attempt.answer is not None:
+            # resolve() reads a fresh copy, so pass on the reference the
+            # biller gave in its answer, or it is lost.
+            self.resolve(
+                payment.id,
+                paid=attempt.answer,
+                reason="answer to re-query",
+                biller_reference=payment.biller_reference,
+            )
             return
-        done = payment.retry_count
-        if done < len(self.retry_delays):
-            gap = self.retry_delays[done] - self.retry_delays[done - 1]
-            payment.next_retry_at += gap
-        else:
-            payment.next_retry_at = None
+        payment.next_retry_at = attempt.next_at
+        if attempt.used_up:
             payment.awaiting_reconciliation = True
+            event = PaymentEvent.of(PAYMENT_UNRESOLVED, payment)
+            self.payments.save(payment, [event])
+            return
         self.payments.save(payment)
 
     # -- helpers ----------------------------------------------------------
@@ -230,7 +268,7 @@ class PaymentService:
             raise UnknownService(service_id)
         return service
 
-    def _step(self, payment, event, reason=""):
+    def _step(self, payment, event, reason="", announce=None):
         try:
             event(reason)
         except InvalidTransition as error:
@@ -242,10 +280,14 @@ class PaymentService:
         self.audit.record(
             "system", "PAYMENT_STATE", "payment", payment.id, f"{old}->{new} {reason}"
         )
-        self.payments.save(payment)
+        events = [PaymentEvent.of(announce, payment)] if announce else []
+        self.payments.save(payment, events)
 
-    def _publish(self, name, payment):
+    def publish_pending(self) -> int:
+        """Send the events waiting in the outbox. Called after each change and on
+        the timer. A publisher failure never undoes a payment (hard case 5)."""
         try:
-            self.events.publish(name, payment)
-        except Exception:  # hard case 5: a notification never undoes a payment
-            log.exception("could not publish %s for %s", name, payment.reference)
+            return self.payments.relay_events(self.events.publish)
+        except Exception:
+            log.exception("could not read the outbox")
+            return 0
