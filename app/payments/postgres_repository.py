@@ -1,3 +1,4 @@
+
 """PostgreSQL implementation of the payment repository port."""
 
 import logging
@@ -32,10 +33,14 @@ class PostgresPayments:
     @contextmanager
     def _connection(self):
         active = getattr(self._local, "connection", None)
+
         if active is not None:
             yield active
         else:
-            with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+            with psycopg.connect(
+                self.dsn,
+                row_factory=dict_row
+            ) as conn:
                 yield conn
 
     @contextmanager
@@ -47,8 +52,12 @@ class PostgresPayments:
             yield active
             return
 
-        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+        with psycopg.connect(
+            self.dsn,
+            row_factory=dict_row
+        ) as conn:
             self._local.connection = conn
+
             try:
                 with conn.transaction():
                     conn.execute(
@@ -62,8 +71,12 @@ class PostgresPayments:
     def add(self, payment):
         """Atomically claim the idempotency key and insert the payment."""
         try:
-            with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+            with psycopg.connect(
+                self.dsn,
+                row_factory=dict_row
+            ) as conn:
                 with conn.transaction():
+
                     if payment.idempotency_key:
                         conn.execute(
                             """
@@ -116,15 +129,19 @@ class PostgresPayments:
                             payment.created_at,
                         ),
                     )
+
             payment._persisted_history_count = 0
 
         except UniqueViolation:
             if payment.idempotency_key:
                 existing = self._find_by_key(
-                    payment.customer_id, payment.idempotency_key
+                    payment.customer_id,
+                    payment.idempotency_key
                 )
+
                 if existing is not None:
                     raise DuplicateKey(existing) from None
+
             raise
 
     def _find_by_key(self, customer_id, key):
@@ -136,6 +153,7 @@ class PostgresPayments:
                 """,
                 (_uuid(customer_id), key),
             ).fetchone()
+
             return self._to_payment(conn, row) if row else None
 
     def save(self, payment, events=()):
@@ -174,6 +192,7 @@ class PostgresPayments:
             )
 
             count = getattr(payment, "_persisted_history_count", 0)
+
             for old_status, new_status, reason, changed_at in payment.history[count:]:
                 conn.execute(
                     """
@@ -193,8 +212,15 @@ class PostgresPayments:
 
             for event in events:
                 conn.execute(
-                    "INSERT INTO outbox_event (id, name, payload) VALUES (%s, %s, %s)",
-                    (_uuid(event.event_id), event.name, Jsonb(event.to_dict())),
+                    """
+                    INSERT INTO outbox_event (id, name, payload)
+                    VALUES (%s, %s, %s)
+                    """,
+                    (
+                        _uuid(event.event_id),
+                        event.name,
+                        Jsonb(event.to_dict()),
+                    ),
                 )
 
             payment._persisted_history_count = len(payment.history)
@@ -208,38 +234,64 @@ class PostgresPayments:
         must accept a repeated event.
         """
         sent = 0
-        with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
+
+        with psycopg.connect(
+            self.dsn,
+            row_factory=dict_row
+        ) as conn:
             with conn.transaction():
                 rows = conn.execute(
-                    "SELECT seq, payload FROM outbox_event WHERE sent_at IS NULL"
-                    " ORDER BY seq LIMIT %s FOR UPDATE SKIP LOCKED",
+                    """
+                    SELECT seq, payload
+                    FROM outbox_event
+                    WHERE sent_at IS NULL
+                    ORDER BY seq
+                    LIMIT %s
+                    FOR UPDATE SKIP LOCKED
+                    """,
                     (limit,),
                 ).fetchall()
+
                 for row in rows:
                     event = PaymentEvent.from_dict(row["payload"])
+
                     try:
                         publish(event.name, event)
+
                     except Exception:
-                        log.warning("event %s not sent, will retry", event.name,
-                                    exc_info=True)
+                        log.warning(
+                            "event %s not sent, will retry",
+                            event.name,
+                            exc_info=True,
+                        )
                         break
+
                     conn.execute(
-                        "UPDATE outbox_event SET sent_at = now() WHERE seq = %s",
+                        """
+                        UPDATE outbox_event
+                        SET sent_at = now()
+                        WHERE seq = %s
+                        """,
                         (row["seq"],),
                     )
+
                     sent += 1
+
         return sent
 
     def get(self, payment_id):
         try:
             key = _uuid(payment_id)
+
         except ValueError:
-            return None  # not a valid ID, so there is no such payment
+            return None
+
         with self._connection() as conn:
             row = conn.execute(
                 "SELECT * FROM payment WHERE id = %s",
                 (key,),
             ).fetchone()
+
             return self._to_payment(conn, row) if row else None
 
     def all(self):
@@ -247,7 +299,28 @@ class PostgresPayments:
             rows = conn.execute(
                 "SELECT * FROM payment ORDER BY created_at"
             ).fetchall()
-            return [self._to_payment(conn, row) for row in rows]
+
+            return [
+                self._to_payment(conn, row)
+                for row in rows
+            ]
+
+    def for_customer(self, customer_id):
+        """Return only payments belonging to one customer."""
+        with self._connection() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM payment
+                WHERE customer_id = %s
+                ORDER BY created_at
+                """,
+                (_uuid(customer_id),),
+            ).fetchall()
+
+            return [
+                self._to_payment(conn, row)
+                for row in rows
+            ]
 
     def sent_without_answer(self):
         """Find payments that may have been stranded during a biller call."""
@@ -259,7 +332,11 @@ class PostgresPayments:
                 ORDER BY created_at
                 """
             ).fetchall()
-            return [self._to_payment(conn, row) for row in rows]
+
+            return [
+                self._to_payment(conn, row)
+                for row in rows
+            ]
 
     def due_for_retry(self, now):
         with self._connection() as conn:
@@ -271,7 +348,11 @@ class PostgresPayments:
                 """,
                 (now,),
             ).fetchall()
-            return [self._to_payment(conn, row) for row in rows]
+
+            return [
+                self._to_payment(conn, row)
+                for row in rows
+            ]
 
     def _to_payment(self, conn, row):
         history_rows = conn.execute(
@@ -314,5 +395,7 @@ class PostgresPayments:
             )
             for item in history_rows
         ]
+
         payment._persisted_history_count = len(payment.history)
+
         return payment
